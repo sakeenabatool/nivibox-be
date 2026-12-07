@@ -19,6 +19,7 @@ const pool = require("../config/db");
 const ApiError = require("../utils/ApiError");
 const { withUser } = require("../utils/transaction");
 const { invalidateDashboard } = require("./dashboardService");
+const mentions = require("./mentionService");
 
 const CONTENT_TYPES = ["post", "comment"];
 
@@ -240,8 +241,13 @@ async function decide(admin, type, id, { decision, reason, contentHash }) {
             [type, id, decision, reason ?? null, admin.id, decided.reviewedAt]
         );
 
+        // Held content with a selected @GPT mention is answered only once an
+        // admin approves it (Assignment 6).
+        decided.jobId = decision === "approved" ? await mentions.enqueueIfDue(client, type, id) : null;
         return decided;
     });
+
+    if (result.jobId) mentions.jobsQueued();
 
     // The item became visible (approved) or stays hidden (rejected): either
     // way the dashboard that counts it must be recomputed.

@@ -13,6 +13,7 @@ const pool = require("./config/db");
 require("./config/ai");
 // Same for the Brevo email settings (BREVO_API_KEY etc.).
 require("./config/email");
+require("./config/mentions");
 const checkOrigin = require("./middleware/checkOrigin");
 const authenticate = require("./middleware/authenticate");
 const { AVATAR_DIR, AVATAR_ROUTE } = require("./utils/avatar");
@@ -31,6 +32,8 @@ const dashboardRoutes = require("./routes/dashboardRoutes");
 const auditRoutes = require("./routes/auditRoutes");
 const adminRoutes = require("./routes/adminRoutes");
 const aiRoutes = require("./routes/aiRoutes");
+const aiJobRoutes = require("./routes/aiJobRoutes");
+const mentionRoutes = require("./routes/mentionRoutes");
 
 const app = express();
 
@@ -109,6 +112,8 @@ app.use("/api/categories", categoryRoutes);
 app.use("/api/dashboard", dashboardRoutes);
 app.use("/api/audit", auditRoutes);
 app.use("/api/admin", adminRoutes);   // authenticate + requireAdmin on every route
+app.use("/api/ai-mention-jobs", aiJobRoutes);   // GPT mention jobs (Assignment 6)
+app.use("/api/mentionables", mentionRoutes);
 app.use("/api/ai", aiRoutes);         // authenticate + per-user rate limit on every route
 
 // Unknown routes and centralised error handling (must be registered last)

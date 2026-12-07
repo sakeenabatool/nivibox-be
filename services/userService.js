@@ -23,7 +23,8 @@ function escapeLike(text) {
  */
 async function listUsers(currentUserId, { search, limit, offset }) {
     const params = [currentUserId];
-    let where = "WHERE u.id <> $1";
+    // The GPT account (Assignment 6) is not a person to find, follow or chat with.
+    let where = "WHERE u.id <> $1 AND u.account_type = 'human'";
 
     if (search) {
         params.push(`%${escapeLike(search)}%`);
@@ -69,7 +70,8 @@ async function getUserProfile(currentUserId, userId, db = pool) {
                 EXISTS (
                     SELECT 1 FROM blocked_users b
                     WHERE b.blocker_id = $2 AND b.blocked_id = u.id
-                ) AS "isBlockedByMe"
+                ) AS "isBlockedByMe",
+                u.account_type = 'ai' AS "isAi"
          FROM users u
          WHERE u.id = $1`,
         [userId, currentUserId]
@@ -99,7 +101,8 @@ async function getUserProfile(currentUserId, userId, db = pool) {
         createdAt: row.createdAt,
         avatarUrl: row.avatarUrl,
         postCount: row.postCount,
-        isBlockedByMe: row.isBlockedByMe
+        isBlockedByMe: row.isBlockedByMe,
+        isAi: row.isAi   // the GPT account (Assignment 6): no chat, follow or profile controls
     };
 }
 

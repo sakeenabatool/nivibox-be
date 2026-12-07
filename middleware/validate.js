@@ -28,6 +28,8 @@ function charLength(value) {
  *     }
  *   type "id": positive INTEGER; type "boolean": exactly true or false
  *   (strings such as "true" are rejected).
+ *   type "mentions": an array of at most `maxItems` (default 5) objects
+ *   { userId } with userId a positive INTEGER; normalised to that shape.
  *   }
  *
  * On success, req.body is replaced with ONLY the validated fields, so
@@ -99,6 +101,16 @@ function validateBody(schema) {
                     errors.push({ field, message: `${label} must be true or false` });
                     continue;
                 }
+            } else if (rules.type === "mentions") {
+                const maxItems = rules.maxItems ?? 5;
+                const valid = Array.isArray(value) && value.length <= maxItems && value.every((m) =>
+                    m && typeof m === "object" && !Array.isArray(m) &&
+                    Number.isInteger(m.userId) && m.userId >= 1 && m.userId <= MAX_INT4);
+                if (!valid) {
+                    errors.push({ field, message: `${label} must be a list of at most ${maxItems} { userId } objects` });
+                    continue;
+                }
+                value = value.map((m) => ({ userId: m.userId }));
             } else if (rules.type === "id") {
                 if (!Number.isInteger(value) || value < 1 || value > MAX_INT4) {
                     errors.push({ field, message: `${label} must be a positive integer` });

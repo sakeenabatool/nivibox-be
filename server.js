@@ -4,6 +4,8 @@ const app = require("./app");
 const pool = require("./config/db");
 const { getRedis } = require("./config/redis");
 const { aiConfig } = require("./config/ai");
+const { mentionConfig } = require("./config/mentions");
+const gptWorker = require("./services/gptMentionWorker");
 
 const PORT = process.env.PORT || 5000;
 
@@ -17,7 +19,10 @@ const REQUIRED_TABLES = {
     post_shares: "005_post_likes_and_shares.sql",
     audit_logs: "006_audit_logs.sql",
     moderation_results: "007_ai_moderation_and_roles.sql",
-    moderation_decisions: "007_ai_moderation_and_roles.sql"
+    moderation_decisions: "007_ai_moderation_and_roles.sql",
+    post_mentions: "010_gpt_mentions.sql",
+    comment_mentions: "010_gpt_mentions.sql",
+    ai_mention_jobs: "010_gpt_mentions.sql"
 };
 
 // Columns added to EXISTING tables by later migrations ("table.column").
@@ -26,7 +31,10 @@ const REQUIRED_COLUMNS = {
     "posts.moderation_status": "007_ai_moderation_and_roles.sql",
     "posts.summary_status": "007_ai_moderation_and_roles.sql",
     "comments.moderation_status": "007_ai_moderation_and_roles.sql",
-    "posts.visibility": "008_post_visibility.sql"
+    "posts.visibility": "008_post_visibility.sql",
+    "users.email_notifications": "009_email_notifications.sql",
+    "users.account_type": "010_gpt_mentions.sql",
+    "posts.content_version": "010_gpt_mentions.sql"
 };
 
 async function checkSchema() {
@@ -80,6 +88,11 @@ checkSchema()
             // Connect the optional dashboard cache in the background. If Redis
             // is down the server still starts; it keeps retrying on its own.
             getRedis();
+
+            // GPT mention jobs (Assignment 6): in this process unless
+            // GPT_MENTION_WORKER=off (then run npm run worker separately).
+            if (mentionConfig.worker === "inline") gptWorker.start();
+            else console.log("GPT mention worker not started here (GPT_MENTION_WORKER=off): run npm run worker.");
         });
     })
     .catch((error) => {

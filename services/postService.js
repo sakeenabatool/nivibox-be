@@ -7,6 +7,7 @@ const { POST_VISIBLE_TO_VIEWER, POST_OPEN_TO_VIEWER, POST_OPEN_TO_RECIPIENT, COM
 const moderation = require("./moderationService");
 const { invalidateDashboard } = require("./dashboardService");
 const notifications = require("./notificationService");
+const mentions = require("./mentionService");
 const { USER_AVATAR_URL } = require("../utils/avatar");
 
 /**
@@ -30,6 +31,11 @@ const POST_SELECT = `
            p.summary,
            p.summary_status AS "summaryStatus",
            p.summary_generated_at AS "summaryGeneratedAt",
+           p.gpt_consent AS "gptConsent",
+           (SELECT COALESCE(json_agg(json_build_object('userId', mu.id, 'name', mu.name, 'type', mu.account_type)
+                                     ORDER BY mu.id), '[]'::json)
+            FROM post_mentions pm JOIN users mu ON mu.id = pm.mentioned_user_id
+            WHERE pm.post_id = p.id) AS mentions,
            u.id         AS "authorId",
            u.name       AS "authorName",
            u.created_at AS "authorCreatedAt",
@@ -71,11 +77,13 @@ function mapPost(row, viewerId) {
         commentCount: row.commentCount,
         likeCount: row.likeCount,
         likedByMe: row.likedByMe,
-        shareCount: row.shareCount
+        shareCount: row.shareCount,
+        mentions: row.mentions
     };
 
     if (row.authorId === viewerId) {
         post.visibility = row.visibility;
+        post.gptConsent = row.gptConsent;
         post.moderationStatus = row.moderationStatus;
         post.moderationReason = row.moderationReason;
         post.summary = row.summary;
@@ -173,24 +181,32 @@ async function getPost(viewerId, postId, db = pool) {
  * moderation failure -> pending_review. Never published unchecked.
  * Returns { post, moderation }. Invalidates the author's dashboard.
  */
-async function createPost(user, { title, body, category, visibility }) {
+async function createPost(user, { title, body, category, visibility, mentions: requested, gptConsent }) {
     if (category !== undefined) await assertCategoryExists(category);
+
+    const selected = await mentions.prepareMentions(user.id, {
+        text: body, mentions: requested, isPrivate: visibility === "private", gptConsent: gptConsent === true
+    });
 
     const check = await moderation.checkText(moderation.postText(title, body));
     const { status, reason } = moderation.resolveStatus(check, false);
 
     const row = await withUser(user.id, async (client) => {
         const { rows } = await client.query(
-            `INSERT INTO posts (user_id, title, body, category, moderation_status, moderation_reason, visibility)
-             VALUES ($1, $2, $3, COALESCE($4, 'General'), $5, $6, COALESCE($7, 'public'))
-             RETURNING id, title, body, category, visibility, created_at AS "createdAt",
+            `INSERT INTO posts (user_id, title, body, category, moderation_status, moderation_reason, visibility, gpt_consent)
+             VALUES ($1, $2, $3, COALESCE($4, 'General'), $5, $6, COALESCE($7, 'public'), $8)
+             RETURNING id, title, body, category, visibility, gpt_consent AS "gptConsent", created_at AS "createdAt",
                        moderation_status AS "moderationStatus", moderation_reason AS "moderationReason"`,
-            [user.id, title, body, category ?? null, status, reason, visibility ?? null]
+            [user.id, title, body, category ?? null, status, reason, visibility ?? null, gptConsent === true]
         );
         await moderation.recordCheck(client, "post", rows[0].id, check);
+        await mentions.replaceMentions(client, "post", rows[0].id, selected.mentionIds, 1);
+        // Flagged posts wait for an admin; the job is queued on approval.
+        rows[0].jobId = status === "published" ? await mentions.enqueueIfDue(client, "post", rows[0].id) : null;
         return rows[0];
     });
 
+    if (row.jobId) mentions.jobsQueued();
     await invalidateDashboard(user.id);
 
     const post = {
@@ -204,7 +220,9 @@ async function createPost(user, { title, body, category, visibility }) {
         likeCount: 0,
         likedByMe: false,
         shareCount: 0,
+        mentions: selected.mentions,
         visibility: row.visibility,
+        gptConsent: row.gptConsent,
         // A new post has no summary yet (same author-only fields as mapPost).
         summary: null,
         summaryStatus: "none",
@@ -223,8 +241,8 @@ async function createPost(user, { title, body, category, visibility }) {
  * UNPUBLISHED post answers 404, so its existence is not revealed.
  * With `lock`, the row is locked FOR UPDATE for the rest of the transaction.
  */
-const OWN_POST_SQL = "SELECT user_id, title, body, moderation_status, moderation_reason FROM posts WHERE id = $1";
-const OWN_POST_LOCKED_SQL = "SELECT user_id, title, body, moderation_status, moderation_reason FROM posts WHERE id = $1 FOR UPDATE";
+const OWN_POST_SQL = "SELECT user_id, title, body, moderation_status, moderation_reason, visibility, gpt_consent FROM posts WHERE id = $1";
+const OWN_POST_LOCKED_SQL = "SELECT user_id, title, body, moderation_status, moderation_reason, visibility, gpt_consent FROM posts WHERE id = $1 FOR UPDATE";
 
 async function loadOwnPost(db, postId, userId, action, { lock = false } = {}) {
     const { rows } = await db.query(lock ? OWN_POST_LOCKED_SQL : OWN_POST_SQL, [postId]);
@@ -268,11 +286,18 @@ const EDIT_ATTEMPTS = 2;
  * All writes go through withUser, so the audit trail records the author.
  * Returns { post, moderation }. Invalidates the owner's dashboard.
  */
-async function updatePost(userId, postId, { title, body, category, visibility }) {
+async function updatePost(userId, postId, { title, body, category, visibility, mentions: requested, gptConsent }) {
     if (category !== undefined) await assertCategoryExists(category);
 
     for (let attempt = 1; attempt <= EDIT_ATTEMPTS; attempt += 1) {
         const current = await loadOwnPost(pool, postId, userId, "edit");
+        const selected = await mentions.prepareMentions(userId, {
+            text: body,
+            mentions: requested,
+            isPrivate: (visibility ?? current.visibility) === "private",
+            gptConsent: gptConsent ?? current.gpt_consent,
+            alreadyMentioned: await mentions.mentionsGpt(pool, "post", postId)
+        });
         const check = textChanged(current, title, body) ? await moderation.checkText(moderation.postText(title, body)) : null;
 
         try {
@@ -288,23 +313,31 @@ async function updatePost(userId, postId, { title, body, category, visibility })
                     ({ status, reason } = moderation.resolveStatus(check, needsAdmin));
                 }
 
-                await client.query(
+                // content_version counts meaningful text edits (Assignment 6).
+                const { rows: [saved] } = await client.query(
                     `UPDATE posts SET title = $1, body = $2, category = COALESCE($3, category),
                                       moderation_status = $4, moderation_reason = $5,
-                                      visibility = COALESCE($7, visibility)
-                     WHERE id = $6`,
-                    [title, body, category ?? null, status, reason, postId, visibility ?? null]
+                                      visibility = COALESCE($7, visibility),
+                                      gpt_consent = COALESCE($8, gpt_consent),
+                                      content_version = content_version + $9
+                     WHERE id = $6
+                     RETURNING content_version AS version`,
+                    [title, body, category ?? null, status, reason, postId, visibility ?? null, gptConsent ?? null, changed ? 1 : 0]
                 );
                 if (changed) await moderation.recordCheck(client, "post", postId, check);
+                await mentions.replaceMentions(client, "post", postId, selected.mentionIds, saved.version);
+                const jobId = status === "published" ? await mentions.enqueueIfDue(client, "post", postId) : null;
 
                 return {
                     post: await getPost(userId, postId, client),
-                    moderation: moderation.describeCheck(changed ? check : null, status, "post", recheckPath(postId))
+                    moderation: moderation.describeCheck(changed ? check : null, status, "post", recheckPath(postId)),
+                    jobId
                 };
             });
 
+            if (result.jobId) mentions.jobsQueued();
             await invalidateDashboard(userId);
-            return result;
+            return { post: result.post, moderation: result.moderation };
         } catch (err) {
             if (!(err instanceof StaleEdit)) throw err;
         }
@@ -342,17 +375,20 @@ async function recheckPost(userId, postId) {
         const needsAdmin = await moderation.adminReviewRequired(client, "post", postId, locked.moderation_status);
         const { status, reason } = moderation.resolveStatus(check, needsAdmin);
         await client.query("UPDATE posts SET moderation_status = $1, moderation_reason = $2 WHERE id = $3", [status, reason, postId]);
+        const jobId = status === "published" ? await mentions.enqueueIfDue(client, "post", postId) : null;
 
         return {
             post: await getPost(userId, postId, client),
-            moderation: moderation.describeCheck(check, status, "post", recheckPath(postId))
+            moderation: moderation.describeCheck(check, status, "post", recheckPath(postId)),
+            jobId
         };
     });
 
     if (!result) throw moderationUnavailable("post");
 
+    if (result.jobId) mentions.jobsQueued();
     await invalidateDashboard(userId);
-    return result;
+    return { post: result.post, moderation: result.moderation };
 }
 
 /** Shared by post and comment re-checks. */

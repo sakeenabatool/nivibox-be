@@ -7,6 +7,7 @@ const moderation = require("./moderationService");
 const { assertPostOpen, assertRecheckAllowed, moderationUnavailable } = require("./postService");
 const { invalidateDashboard } = require("./dashboardService");
 const notifications = require("./notificationService");
+const mentions = require("./mentionService");
 
 /**
  * Comment/reply plus the author's PUBLIC fields, as seen by the viewer in $1.
@@ -21,6 +22,11 @@ const COMMENT_SELECT = `
            c.created_at        AS "createdAt",
            c.moderation_status AS "moderationStatus",
            c.moderation_reason AS "moderationReason",
+           u.account_type = 'ai' AS "aiGenerated",
+           (SELECT COALESCE(json_agg(json_build_object('userId', mu.id, 'name', mu.name, 'type', mu.account_type)
+                                     ORDER BY mu.id), '[]'::json)
+            FROM comment_mentions cm JOIN users mu ON mu.id = cm.mentioned_user_id
+            WHERE cm.comment_id = c.id) AS mentions,
            u.id                AS "authorId",
            u.name              AS "authorName",
            u.created_at        AS "authorCreatedAt",
@@ -46,7 +52,9 @@ function mapComment(row, viewerId) {
         body: row.body,
         createdAt: row.createdAt,
         author: { id: row.authorId, name: row.authorName, createdAt: row.authorCreatedAt, avatarUrl: row.authorAvatarUrl },
-        replyCount: row.replyCount
+        replyCount: row.replyCount,
+        aiGenerated: row.aiGenerated,
+        mentions: row.mentions
     };
 
     if (row.authorId === viewerId) {
@@ -58,7 +66,7 @@ function mapComment(row, viewerId) {
 }
 
 /** Shapes a freshly inserted row (from RETURNING) using the authenticated author. */
-function mapNewComment(row, user) {
+function mapNewComment(row, user, mentionList = []) {
     return {
         id: row.id,
         postId: row.postId,
@@ -67,6 +75,8 @@ function mapNewComment(row, user) {
         createdAt: row.createdAt,
         author: { id: user.id, name: user.name, createdAt: user.createdAt, avatarUrl: user.avatarUrl },
         replyCount: 0,
+        aiGenerated: false,
+        mentions: mentionList,
         moderationStatus: row.moderationStatus,
         moderationReason: row.moderationReason
     };
@@ -123,6 +133,12 @@ async function listTopLevelComments(viewerId, postId, { limit, offset }) {
     return { comments: rows.map((row) => mapComment(row, viewerId)), total: countResult.rows[0].total };
 }
 
+/** The post's visibility and GPT opt-in, for validating an @GPT mention in a comment on it. */
+async function postPrivacy(postId) {
+    const { rows } = await pool.query("SELECT visibility, gpt_consent FROM posts WHERE id = $1", [postId]);
+    return rows[0] ? { isPrivate: rows[0].visibility === "private", gptConsent: rows[0].gpt_consent } : { isPrivate: false, gptConsent: false };
+}
+
 /**
  * Creates a top-level comment on a PUBLISHED post the author can see
  * (404 POST_NOT_FOUND / 409 POST_NOT_PUBLISHED otherwise).
@@ -132,8 +148,9 @@ async function listTopLevelComments(viewerId, postId, { limit, offset }) {
  * post in the same statement. parent_comment_id is always NULL here.
  * Returns { comment, moderation }.
  */
-async function createTopLevelComment(user, postId, { body }) {
+async function createTopLevelComment(user, postId, { body, mentions: requested }) {
     await assertPostOpen(user.id, postId);
+    const selected = await mentions.prepareMentions(user.id, { text: body, mentions: requested, ...(await postPrivacy(postId)) });
 
     const check = await moderation.checkText(body);
     const { status, reason } = moderation.resolveStatus(check, false);
@@ -154,12 +171,15 @@ async function createTopLevelComment(user, postId, { body }) {
         }
 
         await moderation.recordCheck(client, "comment", rows[0].id, check);
+        await mentions.replaceMentions(client, "comment", rows[0].id, selected.mentionIds, 1);
+        rows[0].jobId = status === "published" ? await mentions.enqueueIfDue(client, "comment", rows[0].id) : null;
         return rows[0];
     });
 
+    if (row.jobId) mentions.jobsQueued();
     await invalidateDashboard(row.postOwnerId);
     if (status === "published") notifications.notifyComment(user.id, row.id);   // background
-    return { comment: mapNewComment(row, user), moderation: moderation.describeCheck(check, status, "comment", recheckPath(row.id)) };
+    return { comment: mapNewComment(row, user, selected.mentions), moderation: moderation.describeCheck(check, status, "comment", recheckPath(row.id)) };
 }
 
 // ---------------------------------------------------------------------------
@@ -234,7 +254,7 @@ async function listReplies(viewerId, parentCommentId, { limit, offset }) {
  * - The reply is moderated like a top-level comment.
  * Returns { comment, moderation }.
  */
-async function createReply(user, parentCommentId, { body, postId }) {
+async function createReply(user, parentCommentId, { body, postId, mentions: requested }) {
     const parent = await findVisibleComment(user.id, parentCommentId, "Parent comment not found");
 
     if (postId !== undefined && postId !== parent.post_id) {
@@ -246,6 +266,8 @@ async function createReply(user, parentCommentId, { body, postId }) {
     if (!parent.open) {
         throw ApiError.conflict("COMMENT_NOT_PUBLISHED", "You can only reply to published comments on published posts");
     }
+
+    const selected = await mentions.prepareMentions(user.id, { text: body, mentions: requested, ...(await postPrivacy(parent.post_id)) });
 
     const check = await moderation.checkText(body);
     const { status, reason } = moderation.resolveStatus(check, false);
@@ -259,13 +281,16 @@ async function createReply(user, parentCommentId, { body, postId }) {
                 [parent.post_id, user.id, body, parent.id, status, reason]
             );
             await moderation.recordCheck(client, "comment", rows[0].id, check);
+            await mentions.replaceMentions(client, "comment", rows[0].id, selected.mentionIds, 1);
+            rows[0].jobId = status === "published" ? await mentions.enqueueIfDue(client, "comment", rows[0].id) : null;
             return rows[0];
         });
 
+        if (row.jobId) mentions.jobsQueued();
         // Replies count in commentsOverTime too: invalidate the post owner.
         await invalidateDashboard(row.postOwnerId);
         if (status === "published") notifications.notifyComment(user.id, row.id);   // background
-        return { comment: mapNewComment(row, user), moderation: moderation.describeCheck(check, status, "comment", recheckPath(row.id)) };
+        return { comment: mapNewComment(row, user, selected.mentions), moderation: moderation.describeCheck(check, status, "comment", recheckPath(row.id)) };
     } catch (err) {
         // The parent was deleted between the check and the insert.
         if (err.code === "23503" && err.constraint === "fk_comments_parent_same_post") {
@@ -292,7 +317,8 @@ async function loadOwnComment(db, commentId, userId, action, { lock = false } = 
     }
 
     const { rows } = await db.query(
-        `SELECT c.user_id, c.body, c.moderation_status, p.user_id AS post_owner_id
+        `SELECT c.user_id, c.body, c.moderation_status, p.user_id AS post_owner_id,
+                p.visibility AS post_visibility, p.gpt_consent AS post_gpt_consent
          FROM comments c JOIN posts p ON p.id = c.post_id
          WHERE c.id = $1`,
         [commentId]
@@ -322,9 +348,16 @@ const EDIT_ATTEMPTS = 2;
  * a text change alone changes no dashboard metric.
  * Returns { comment, moderation }.
  */
-async function updateComment(userId, commentId, { body }) {
+async function updateComment(userId, commentId, { body, mentions: requested }) {
     for (let attempt = 1; attempt <= EDIT_ATTEMPTS; attempt += 1) {
         const current = await loadOwnComment(pool, commentId, userId, "edit");
+        const selected = await mentions.prepareMentions(userId, {
+            text: body,
+            mentions: requested,
+            isPrivate: current.post_visibility === "private",
+            gptConsent: current.post_gpt_consent,
+            alreadyMentioned: await mentions.mentionsGpt(pool, "comment", commentId)
+        });
         const check = moderation.normalizeText(current.body) !== moderation.normalizeText(body)
             ? await moderation.checkText(body)
             : null;
@@ -341,8 +374,11 @@ async function updateComment(userId, commentId, { body }) {
                 if (changed) {
                     const needsAdmin = await moderation.adminReviewRequired(client, "comment", commentId, locked.moderation_status);
                     ({ status, reason } = moderation.resolveStatus(check, needsAdmin));
+                    // content_version counts meaningful text edits (Assignment 6).
                     await client.query(
-                        "UPDATE comments SET body = $1, moderation_status = $2, moderation_reason = $3 WHERE id = $4",
+                        `UPDATE comments SET body = $1, moderation_status = $2, moderation_reason = $3,
+                                             content_version = content_version + 1
+                         WHERE id = $4`,
                         [body, status, reason, commentId]
                     );
                     await moderation.recordCheck(client, "comment", commentId, check);
@@ -350,7 +386,12 @@ async function updateComment(userId, commentId, { body }) {
                     await client.query("UPDATE comments SET body = $1 WHERE id = $2", [body, commentId]);
                 }
 
+                const { rows: [saved] } = await client.query("SELECT content_version AS version FROM comments WHERE id = $1", [commentId]);
+                await mentions.replaceMentions(client, "comment", commentId, selected.mentionIds, saved.version);
+                const jobId = status === "published" ? await mentions.enqueueIfDue(client, "comment", commentId) : null;
+
                 return {
+                    jobId,
                     comment: await getComment(userId, commentId, client),
                     moderation: moderation.describeCheck(changed ? check : null, status, "comment", recheckPath(commentId)),
                     postOwnerId: locked.post_owner_id,
@@ -358,6 +399,7 @@ async function updateComment(userId, commentId, { body }) {
                 };
             });
 
+            if (result.jobId) mentions.jobsQueued();
             if (result.statusChanged) await invalidateDashboard(result.postOwnerId);
             return { comment: result.comment, moderation: result.moderation };
         } catch (err) {
@@ -393,8 +435,10 @@ async function recheckComment(userId, commentId) {
         const needsAdmin = await moderation.adminReviewRequired(client, "comment", commentId, locked.moderation_status);
         const { status, reason } = moderation.resolveStatus(check, needsAdmin);
         await client.query("UPDATE comments SET moderation_status = $1, moderation_reason = $2 WHERE id = $3", [status, reason, commentId]);
+        const jobId = status === "published" ? await mentions.enqueueIfDue(client, "comment", commentId) : null;
 
         return {
+            jobId,
             comment: await getComment(userId, commentId, client),
             moderation: moderation.describeCheck(check, status, "comment", recheckPath(commentId)),
             postOwnerId: locked.post_owner_id,
@@ -404,6 +448,7 @@ async function recheckComment(userId, commentId) {
 
     if (!result) throw moderationUnavailable("comment");
 
+    if (result.jobId) mentions.jobsQueued();
     if (result.statusChanged) await invalidateDashboard(result.postOwnerId);
     return { comment: result.comment, moderation: result.moderation };
 }

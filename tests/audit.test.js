@@ -90,8 +90,9 @@ describe("1. Only changed fields are recorded", () => {
         });
         assert.equal(res.status, 200, res.text);
         let entry = last(await auditRows("posts", postId));
-        assert.deepEqual(entry.old_value, { title: "Original title", body: "Original body", category: "General" });
-        assert.deepEqual(entry.new_value, { title: "New title", body: "New body", category: "Technology" });
+        // content_version (Assignment 6) changes with every text edit and is audited with it.
+        assert.deepEqual(entry.old_value, { title: "Original title", body: "Original body", category: "General", content_version: 1 });
+        assert.deepEqual(entry.new_value, { title: "New title", body: "New body", category: "Technology", content_version: 2 });
         assert.equal(entry.changed_by, A.id);
         evidence.multipleFields = entry;
 
@@ -99,8 +100,8 @@ describe("1. Only changed fields are recorded", () => {
         res = await ctx.api("PUT", `/api/posts/${postId}`, { cookie: A.cookie, body: { title: "Newer title", body: "New body" } });
         assert.equal(res.status, 200, res.text);
         entry = last(await auditRows("posts", postId));
-        assert.deepEqual(entry.old_value, { title: "New title" });
-        assert.deepEqual(entry.new_value, { title: "Newer title" });
+        assert.deepEqual(entry.old_value, { title: "New title", content_version: 2 });
+        assert.deepEqual(entry.new_value, { title: "Newer title", content_version: 3 });
         assert.deepEqual(keys(entry.old_value), keys(entry.new_value), "same keys in both");
         evidence.oneOfSeveralSentFieldsChanged = entry;
     });
@@ -109,7 +110,7 @@ describe("1. Only changed fields are recorded", () => {
         const res = await ctx.api("PUT", `/api/comments/${commentId}`, { cookie: A.cookie, body: { body: "Second version" } });
         assert.equal(res.status, 200, res.text);
         const entry = last(await auditRows("comments", commentId));
-        assert.deepEqual([entry.old_value, entry.new_value, entry.changed_by], [{ body: "First version" }, { body: "Second version" }, A.id]);
+        assert.deepEqual([entry.old_value, entry.new_value, entry.changed_by], [{ body: "First version", content_version: 1 }, { body: "Second version", content_version: 2 }, A.id]);
         evidence.commentEdit = entry;
     });
 });
@@ -322,7 +323,7 @@ describe("6. Post title, description, category and comment edits: owner only", (
         res = await ctx.api("PUT", `/api/posts/${post2Id}`, { cookie: A.cookie, body: { title: "Owner post", body: "Better description" } });
         assert.equal(res.status, 200, res.text);
         entry = last(await auditRows("posts", post2Id));
-        assert.deepEqual([entry.old_value, entry.new_value, entry.changed_by], [{ body: "Owner description" }, { body: "Better description" }, A.id]);
+        assert.deepEqual([entry.old_value, entry.new_value, entry.changed_by], [{ body: "Owner description", content_version: 1 }, { body: "Better description", content_version: 2 }, A.id]);
         evidence.descriptionOnlyEdit = entry;
     });
 
@@ -355,12 +356,12 @@ describe("6. Post title, description, category and comment edits: owner only", (
         let res = await ctx.api("PUT", `/api/comments/${commentByB}`, { cookie: B.cookie, body: { body: "B's second words" } });
         assert.equal(res.status, 200, res.text);
         let entry = last(await auditRows("comments", commentByB));
-        assert.deepEqual([entry.old_value, entry.new_value, entry.changed_by], [{ body: "B's first words" }, { body: "B's second words" }, B.id]);
+        assert.deepEqual([entry.old_value, entry.new_value, entry.changed_by], [{ body: "B's first words", content_version: 1 }, { body: "B's second words", content_version: 2 }, B.id]);
 
         res = await ctx.api("PUT", `/api/comments/${replyByA}`, { cookie: A.cookie, body: { body: "A's reply v2" } });
         assert.equal(res.status, 200, res.text);
         entry = last(await auditRows("comments", replyByA));
-        assert.deepEqual([entry.old_value, entry.new_value, entry.changed_by], [{ body: "A's reply v1" }, { body: "A's reply v2" }, A.id]);
+        assert.deepEqual([entry.old_value, entry.new_value, entry.changed_by], [{ body: "A's reply v1", content_version: 1 }, { body: "A's reply v2", content_version: 2 }, A.id]);
         evidence.replyEdit = entry;
     });
 
@@ -382,7 +383,7 @@ describe("6. Post title, description, category and comment edits: owner only", (
         const own = await ctx.api("GET", `/api/audit/comments/${commentByB}`, { cookie: B.cookie });
         assert.equal(own.status, 200, own.text);
         assert.equal(own.json.data.length, 1);
-        assert.deepEqual(own.json.data[0].new_value, { body: "B's second words" });
+        assert.deepEqual(own.json.data[0].new_value, { body: "B's second words", content_version: 2 });
 
         assert.equal((await ctx.api("GET", `/api/audit/comments/${commentByB}`, { cookie: A.cookie })).status, 403, "post owner");
         assert.equal((await ctx.api("GET", `/api/audit/comments/${commentByB}`, { cookie: C.cookie })).status, 403, "stranger");
