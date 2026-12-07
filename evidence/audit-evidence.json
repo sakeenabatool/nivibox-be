@@ -1,0 +1,376 @@
+{
+  "singleFieldViaApi": {
+    "request": "PATCH /api/users/me",
+    "signedInUserId": 1695,
+    "auditEntry": {
+      "id": "1021",
+      "table_name": "users",
+      "record_id": "1695",
+      "old_value": {
+        "name": "Test audit-a 1796666137156.ec73c2"
+      },
+      "new_value": {
+        "name": "Test audit-a 1796666137156.ec73c2 Khan"
+      },
+      "changed_by": 1695,
+      "changed_on": "2026-12-07T17:55:38.413Z"
+    }
+  },
+  "multipleFields": {
+    "id": "1022",
+    "table_name": "posts",
+    "record_id": "1430",
+    "old_value": {
+      "body": "Original body",
+      "title": "Original title",
+      "category": "General"
+    },
+    "new_value": {
+      "body": "New body",
+      "title": "New title",
+      "category": "Technology"
+    },
+    "changed_by": 1695,
+    "changed_on": "2026-12-07T17:55:38.438Z"
+  },
+  "oneOfSeveralSentFieldsChanged": {
+    "id": "1023",
+    "table_name": "posts",
+    "record_id": "1430",
+    "old_value": {
+      "title": "New title"
+    },
+    "new_value": {
+      "title": "Newer title"
+    },
+    "changed_by": 1695,
+    "changed_on": "2026-12-07T17:55:38.482Z"
+  },
+  "commentEdit": {
+    "id": "1024",
+    "table_name": "comments",
+    "record_id": "858",
+    "old_value": {
+      "body": "First version"
+    },
+    "new_value": {
+      "body": "Second version"
+    },
+    "changed_by": 1695,
+    "changed_on": "2026-12-07T17:55:38.508Z"
+  },
+  "noOpUpdate": {
+    "postsAuditRowsBefore": 2,
+    "postsAuditRowsAfter": 2,
+    "usersAuditRowsUnchanged": true
+  },
+  "secretOnlyUpdate": {
+    "rowsUpdated": 1,
+    "auditRowsBefore": 1,
+    "auditRowsAfterInSameTransaction": 1
+  },
+  "systemInitiated": {
+    "settingAfterCommitOnSameConnection": "",
+    "entryWithUser": {
+      "id": "1025",
+      "table_name": "posts",
+      "record_id": "1430",
+      "old_value": {
+        "title": "Newer title"
+      },
+      "new_value": {
+        "title": "Title by A"
+      },
+      "changed_by": 1695,
+      "changed_on": "2026-12-07T17:55:38.555Z"
+    },
+    "entryWithoutUser": {
+      "id": "1026",
+      "table_name": "posts",
+      "record_id": "1430",
+      "old_value": {
+        "title": "Title by A"
+      },
+      "new_value": {
+        "title": "Title by system"
+      },
+      "changed_by": null,
+      "changed_on": "2026-12-07T17:55:38.559Z"
+    }
+  },
+  "rollback": {
+    "auditRowsBefore": 4,
+    "auditRowsInsideTransaction": 5,
+    "auditRowsAfterRollback": 4
+  },
+  "failedUpdates": {
+    "fkViolation": {
+      "auditRowsBefore": 4,
+      "auditRowsAfter": 4
+    },
+    "cooldown": {
+      "status": 429,
+      "code": "NAME_CHANGE_COOLDOWN",
+      "auditRowsBefore": 1,
+      "auditRowsAfter": 1
+    }
+  },
+  "compositeKey": {
+    "id": "1028",
+    "table_name": "post_likes",
+    "record_id": "1430:1696",
+    "old_value": {
+      "created_at": "2026-12-07T22:55:38.658178+05:00"
+    },
+    "new_value": {
+      "created_at": "2026-12-07T22:54:38.658178+05:00"
+    },
+    "changed_by": null,
+    "changed_on": "2026-12-07T17:55:38.670Z"
+  },
+  "secretsInAuditTable": 0,
+  "apiOwnerPostHistory": {
+    "request": "GET /api/audit/posts/1430 (as post owner)",
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": [
+        {
+          "table_name": "posts",
+          "record_id": "1430",
+          "old_value": {
+            "title": "Title by A"
+          },
+          "new_value": {
+            "title": "Title by system"
+          },
+          "changed_by": null,
+          "changed_on": "2026-12-07T17:55:38.559Z"
+        },
+        {
+          "table_name": "posts",
+          "record_id": "1430",
+          "old_value": {
+            "title": "Newer title"
+          },
+          "new_value": {
+            "title": "Title by A"
+          },
+          "changed_by": 1695,
+          "changed_on": "2026-12-07T17:55:38.555Z"
+        },
+        {
+          "table_name": "posts",
+          "record_id": "1430",
+          "old_value": {
+            "title": "New title"
+          },
+          "new_value": {
+            "title": "Newer title"
+          },
+          "changed_by": 1695,
+          "changed_on": "2026-12-07T17:55:38.482Z"
+        },
+        {
+          "table_name": "posts",
+          "record_id": "1430",
+          "old_value": {
+            "body": "Original body",
+            "title": "Original title",
+            "category": "General"
+          },
+          "new_value": {
+            "body": "New body",
+            "title": "New title",
+            "category": "Technology"
+          },
+          "changed_by": 1695,
+          "changed_on": "2026-12-07T17:55:38.438Z"
+        }
+      ],
+      "meta": {
+        "total": 4,
+        "limit": 20,
+        "offset": 0
+      }
+    }
+  },
+  "apiOwnUserHistory": {
+    "request": "GET /api/audit/users/1695 (as that user)",
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": [
+        {
+          "table_name": "users",
+          "record_id": "1695",
+          "old_value": {
+            "name": "Test audit-a 1796666137156.ec73c2"
+          },
+          "new_value": {
+            "name": "Test audit-a 1796666137156.ec73c2 Khan"
+          },
+          "changed_by": 1695,
+          "changed_on": "2026-12-07T17:55:38.413Z"
+        }
+      ],
+      "meta": {
+        "total": 1,
+        "limit": 20,
+        "offset": 0
+      }
+    }
+  },
+  "userBDeniedUserA": {
+    "/api/audit/users/1695": {
+      "status": 403,
+      "body": {
+        "success": false,
+        "error": {
+          "code": "FORBIDDEN",
+          "message": "You can only view the history of your own records"
+        }
+      }
+    },
+    "/api/audit/posts/1430": {
+      "status": 403,
+      "body": {
+        "success": false,
+        "error": {
+          "code": "FORBIDDEN",
+          "message": "You can only view the history of your own records"
+        }
+      }
+    },
+    "/api/audit/comments/858": {
+      "status": 403,
+      "body": {
+        "success": false,
+        "error": {
+          "code": "FORBIDDEN",
+          "message": "You can only view the history of your own records"
+        }
+      }
+    }
+  },
+  "apiResponsesCheckedForSecrets": {
+    "leaks": 0
+  },
+  "categoryOnlyEdit": {
+    "id": "1029",
+    "table_name": "posts",
+    "record_id": "1431",
+    "old_value": {
+      "category": "General"
+    },
+    "new_value": {
+      "category": "Technology"
+    },
+    "changed_by": 1695,
+    "changed_on": "2026-12-07T17:55:38.958Z"
+  },
+  "descriptionOnlyEdit": {
+    "id": "1030",
+    "table_name": "posts",
+    "record_id": "1431",
+    "old_value": {
+      "body": "Owner description"
+    },
+    "new_value": {
+      "body": "Better description"
+    },
+    "changed_by": 1695,
+    "changed_on": "2026-12-07T17:55:38.990Z"
+  },
+  "nonOwnerEditRefused": {
+    "post": {
+      "status": 403,
+      "body": {
+        "success": false,
+        "error": {
+          "code": "FORBIDDEN",
+          "message": "You can only edit your own posts"
+        }
+      },
+      "auditRowsBefore": 2,
+      "auditRowsAfter": 2
+    },
+    "comment": {
+      "status": 403,
+      "body": {
+        "success": false,
+        "error": {
+          "code": "FORBIDDEN",
+          "message": "You can only edit your own comments"
+        }
+      },
+      "auditRowsBefore": 0,
+      "auditRowsAfter": 0
+    }
+  },
+  "replyEdit": {
+    "id": "1032",
+    "table_name": "comments",
+    "record_id": "860",
+    "old_value": {
+      "body": "A's reply v1"
+    },
+    "new_value": {
+      "body": "A's reply v2"
+    },
+    "changed_by": 1695,
+    "changed_on": "2026-12-07T17:55:39.070Z"
+  },
+  "actorIsAlwaysOwner": [
+    {
+      "table_name": "posts",
+      "record_id": "1431",
+      "changed_by": 1695,
+      "owner_id": 1695
+    },
+    {
+      "table_name": "posts",
+      "record_id": "1431",
+      "changed_by": 1695,
+      "owner_id": 1695
+    },
+    {
+      "table_name": "comments",
+      "record_id": "860",
+      "changed_by": 1695,
+      "owner_id": 1695
+    },
+    {
+      "table_name": "comments",
+      "record_id": "859",
+      "changed_by": 1696,
+      "owner_id": 1696
+    }
+  ],
+  "apiCommentHistoryAsAuthor": {
+    "request": "GET /api/audit/comments/859 (as comment author)",
+    "status": 200,
+    "body": {
+      "success": true,
+      "data": [
+        {
+          "table_name": "comments",
+          "record_id": "859",
+          "old_value": {
+            "body": "B's first words"
+          },
+          "new_value": {
+            "body": "B's second words"
+          },
+          "changed_by": 1696,
+          "changed_on": "2026-12-07T17:55:39.048Z"
+        }
+      ],
+      "meta": {
+        "total": 1,
+        "limit": 20,
+        "offset": 0
+      }
+    }
+  }
+}

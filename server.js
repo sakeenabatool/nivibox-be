@@ -1,0 +1,88 @@
+// Entry point: starts the HTTP server. The Express app itself lives in app.js
+// so the automated tests can run it in-process on a random port.
+const app = require("./app");
+const pool = require("./config/db");
+const { getRedis } = require("./config/redis");
+const { aiConfig } = require("./config/ai");
+
+const PORT = process.env.PORT || 5000;
+
+// Tables added by later migrations. Starting without them would make most
+// requests fail with a 500, so refuse to start and say exactly what to run.
+const REQUIRED_TABLES = {
+    user_profile_photos: "003_profile_photos_and_name_changes.sql",
+    user_name_changes: "003_profile_photos_and_name_changes.sql",
+    post_categories: "004_post_categories.sql",
+    post_likes: "005_post_likes_and_shares.sql",
+    post_shares: "005_post_likes_and_shares.sql",
+    audit_logs: "006_audit_logs.sql",
+    moderation_results: "007_ai_moderation_and_roles.sql",
+    moderation_decisions: "007_ai_moderation_and_roles.sql"
+};
+
+// Columns added to EXISTING tables by later migrations ("table.column").
+const REQUIRED_COLUMNS = {
+    "users.role": "007_ai_moderation_and_roles.sql",
+    "posts.moderation_status": "007_ai_moderation_and_roles.sql",
+    "posts.summary_status": "007_ai_moderation_and_roles.sql",
+    "comments.moderation_status": "007_ai_moderation_and_roles.sql",
+    "posts.visibility": "008_post_visibility.sql"
+};
+
+async function checkSchema() {
+    const { rows } = await pool.query(
+        "SELECT name FROM unnest($1::text[]) AS name WHERE to_regclass('public.' || name) IS NULL",
+        [Object.keys(REQUIRED_TABLES)]
+    );
+
+    const { rows: missingColumns } = await pool.query(
+        `SELECT req.name
+         FROM unnest($1::text[]) AS req(name)
+         WHERE NOT EXISTS (
+             SELECT 1 FROM information_schema.columns c
+             WHERE c.table_schema = 'public'
+               AND c.table_name = split_part(req.name, '.', 1)
+               AND c.column_name = split_part(req.name, '.', 2))`,
+        [Object.keys(REQUIRED_COLUMNS)]
+    );
+
+    if (rows.length > 0 || missingColumns.length > 0) {
+        const scripts = [...new Set([
+            ...rows.map((r) => REQUIRED_TABLES[r.name]),
+            ...missingColumns.map((r) => REQUIRED_COLUMNS[r.name])
+        ])];
+        const missing = [...rows.map((r) => r.name), ...missingColumns.map((r) => r.name)];
+        console.error(`Database "${process.env.DB_NAME}" is missing: ${missing.join(", ")}.`);
+        console.error(`Run database/migrations/${scripts.join(", ")} on it first (see README.md, section 2).`);
+        process.exit(1);
+    }
+}
+
+checkSchema()
+    .then(() => {
+        // Express 5 passes startup errors (e.g. EADDRINUSE) to this callback.
+        app.listen(PORT, (error) => {
+            if (error) {
+                console.error(`Failed to start server on port ${PORT}: ${error.message}`);
+                process.exit(1);
+            }
+
+            console.log(`Server running on http://localhost:${PORT}`);
+            console.log(`Accepting requests from ${app.locals.clientOrigin}`);
+
+            // Model names only; the API key is never logged.
+            if (aiConfig.enabled) {
+                console.log(`AI enabled: model=${aiConfig.model} moderation=${aiConfig.moderationModel} maxInputChars=${aiConfig.maxInputChars}`);
+            } else {
+                console.warn("AI disabled: OPENAI_API_KEY is not set. New posts and comments stay in pending_review until an admin reviews them.");
+            }
+
+            // Connect the optional dashboard cache in the background. If Redis
+            // is down the server still starts; it keeps retrying on its own.
+            getRedis();
+        });
+    })
+    .catch((error) => {
+        console.error(`Could not check the database schema: ${error.message}`);
+        process.exit(1);
+    });

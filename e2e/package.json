@@ -1,0 +1,13 @@
+{
+  "name": "nivibox-e2e",
+  "private": true,
+  "description": "Real-browser end-to-end test of the Nivibox frontend against the real backend and database",
+  "scripts": {
+    "test": "node run.js",
+    "scenarios": "node scenarios.js"
+  },
+  "dependencies": {
+    "pg": "^8.16.3",
+    "playwright-core": "1.55.1"
+  }
+}

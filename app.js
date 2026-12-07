@@ -1,0 +1,118 @@
+// Load environment variables first: other modules read process.env when they load.
+// An explicit path means the app works no matter which directory it is started from.
+const fs = require("fs");
+const path = require("path");
+require("dotenv").config({ path: path.join(__dirname, ".env"), quiet: true });
+
+const express = require("express");
+const cors = require("cors");
+const cookieParser = require("cookie-parser");
+
+const pool = require("./config/db");
+// Validates the AI settings now: an invalid value stops startup (and the tests) immediately.
+require("./config/ai");
+// Same for the Brevo email settings (BREVO_API_KEY etc.).
+require("./config/email");
+const checkOrigin = require("./middleware/checkOrigin");
+const authenticate = require("./middleware/authenticate");
+const { AVATAR_DIR, AVATAR_ROUTE } = require("./utils/avatar");
+const { notFound, errorHandler } = require("./middleware/errorHandler");
+const { sendSuccess } = require("./utils/respond");
+const ApiError = require("./utils/ApiError");
+
+const authRoutes = require("./routes/authRoutes");
+const userRoutes = require("./routes/userRoutes");
+const postRoutes = require("./routes/postRoutes");
+const commentRoutes = require("./routes/commentRoutes");
+const chatRoutes = require("./routes/chatRoutes");
+const blockRoutes = require("./routes/blockRoutes");
+const categoryRoutes = require("./routes/categoryRoutes");
+const dashboardRoutes = require("./routes/dashboardRoutes");
+const auditRoutes = require("./routes/auditRoutes");
+const adminRoutes = require("./routes/adminRoutes");
+const aiRoutes = require("./routes/aiRoutes");
+
+const app = express();
+
+// Only the frontend origin may call the API. credentials: true lets the browser
+// send and receive the HttpOnly session cookie (Axios must use withCredentials: true).
+const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || "http://localhost:5173";
+app.locals.clientOrigin = CLIENT_ORIGIN;
+
+app.disable("x-powered-by");
+
+// A rejected origin fails only in the browser (the frontend just sees a network
+// error), so say so here once per origin: the usual cause is the frontend being
+// opened on another port (e.g. Vite moved to 5174) or at 127.0.0.1.
+const warnedOrigins = new Set();
+
+app.use(cors({
+    origin(origin, callback) {
+        if (!origin || origin === CLIENT_ORIGIN) return callback(null, CLIENT_ORIGIN);
+        if (!warnedOrigins.has(origin)) {
+            warnedOrigins.add(origin);
+            console.warn(`CORS: rejected requests from ${origin}. Only ${CLIENT_ORIGIN} is allowed (CLIENT_ORIGIN in backend/.env).`);
+        }
+        return callback(null, false);
+    },
+    credentials: true,
+    // Lets the frontend read where its own dashboard came from (Redis or DB).
+    exposedHeaders: ["X-Dashboard-Source"]
+}));
+app.use(cookieParser());
+app.use(express.json({ limit: "100kb" }));
+app.use(checkOrigin(CLIENT_ORIGIN));
+
+// Test backend
+app.get("/", (req, res) => {
+    res.send("Nivibox Social App Backend is running!");
+});
+
+// Public health check: confirms PostgreSQL is reachable
+app.get("/api/health", async (req, res) => {
+    try {
+        const result = await pool.query("SELECT NOW() AS now");
+        sendSuccess(res, 200, { database: "connected", databaseTime: result.rows[0].now });
+    } catch (error) {
+        console.error("Health check failed:", error.message);
+        throw new ApiError(500, "INTERNAL_ERROR", "Database connection failed");
+    }
+});
+
+// Profile photos: files on local disk (AVATAR_DIR), served to signed-in users
+// only, like the rest of the API. File names are random and change on every
+// upload, so they can be cached for a long time. nosniff + a "no active
+// content" CSP mean a file is only ever treated as an image.
+fs.mkdirSync(AVATAR_DIR, { recursive: true });
+app.use(AVATAR_ROUTE, authenticate, express.static(AVATAR_DIR, {
+    index: false,
+    redirect: false,
+    dotfiles: "deny",
+    setHeaders(res) {
+        res.set({
+            "Cache-Control": "private, max-age=2592000, immutable",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'",
+            "Cross-Origin-Resource-Policy": "same-site"
+        });
+    }
+}));
+
+// API routes
+app.use("/api/auth", authRoutes);
+app.use("/api/users", userRoutes);
+app.use("/api/posts", postRoutes);
+app.use("/api/comments", commentRoutes);
+app.use("/api/chats", chatRoutes);
+app.use("/api/blocks", blockRoutes);
+app.use("/api/categories", categoryRoutes);
+app.use("/api/dashboard", dashboardRoutes);
+app.use("/api/audit", auditRoutes);
+app.use("/api/admin", adminRoutes);   // authenticate + requireAdmin on every route
+app.use("/api/ai", aiRoutes);         // authenticate + per-user rate limit on every route
+
+// Unknown routes and centralised error handling (must be registered last)
+app.use(notFound);
+app.use(errorHandler);
+
+module.exports = app;

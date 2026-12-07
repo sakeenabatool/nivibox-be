@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+
+# Environment files (credentials) - never commit. Only the template is kept.
+.env
+.env.*
+!.env.example
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+
+# Uploaded profile photos (user content, not source code)
+uploads/
+
+# Editor / OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+
+# Generated e2e output
+e2e/out/
