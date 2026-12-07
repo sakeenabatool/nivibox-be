@@ -107,4 +107,28 @@ function postShared({ recipientName, actorName, postTitle, chatId }) {
     });
 }
 
-module.exports = { welcome, newComment, newReply, postLiked, newMessage, postShared, escapeHtml };
+function postApproved({ recipientName, postTitle, postId }) {
+    const title = cleanLine(postTitle, 80);
+    return layout({
+        subject: `Your post "${title}" was approved`,
+        greetingName: recipientName,
+        paragraphs: [`Good news: a moderator reviewed your post "${title}" and approved it. It is now published.`],
+        action: { label: "View your post", path: `/posts/${postId}` }
+    });
+}
+
+function postRejected({ recipientName, postTitle, postId, reason }) {
+    const title = cleanLine(postTitle, 80);
+    return layout({
+        subject: `Your post "${title}" was not approved`,
+        greetingName: recipientName,
+        paragraphs: [
+            `A moderator reviewed your post "${title}" and did not approve it, so it stays hidden from other users.`,
+            "Reason given by the moderator:"
+        ],
+        quote: reason || "No reason was given.",
+        action: { label: "View your post", path: `/posts/${postId}` }
+    });
+}
+
+module.exports = { welcome, newComment, newReply, postLiked, newMessage, postShared, postApproved, postRejected, escapeHtml };

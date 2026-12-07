@@ -223,3 +223,84 @@ describe("Blocks and preferences", () => {
         assert.equal(res.status, 401);
     });
 });
+
+describe("Moderation decisions on posts", () => {
+    let ADMIN;
+    const flagged = FLAGGED_PHRASES[0].phrase;
+
+    before(async () => {
+        ADMIN = await ctx.createUser("mail-admin");
+        await ctx.db.query("UPDATE users SET role = 'admin' WHERE id = $1", [ADMIN.id]);
+    });
+
+    /** A post by `user` that moderation held for review. */
+    async function heldPost(user, title) {
+        const res = await ctx.api("POST", "/api/posts", { cookie: user.cookie, body: { title, body: flagged } });
+        assert.equal(res.status, 201);
+        assert.equal(res.json.data.post.moderationStatus, "pending_review");
+        await flushNotifications();
+        fakeEmail.reset();
+        return res.json.data.post;
+    }
+
+    const decide = (id, body) =>
+        ctx.api("POST", `/api/admin/moderation/post/${id}/decision`, { cookie: ADMIN.cookie, body });
+
+    test("approval emails the author with a link to the post", async () => {
+        const post = await heldPost(B, "Held <i>title</i>");
+        const res = await decide(post.id, { decision: "approved" });
+        assert.equal(res.status, 200);
+
+        const mails = await mailTo(B);
+        assert.equal(mails.length, 1);
+        assert.deepEqual(mails[0].tags, ["post-approved"]);
+        assert.match(mails[0].subject, /was approved/);
+        assert.ok(!mails[0].htmlContent.includes("<i>title</i>"));
+        assert.ok(mails[0].textContent.includes(`/posts/${post.id}`));
+        assert.equal((await mailTo(ADMIN)).length, 0);
+    });
+
+    test("rejection emails the author with the moderator's reason, escaped", async () => {
+        const post = await heldPost(B, "Rejected one");
+        const res = await decide(post.id, { decision: "rejected", reason: "Harassment <not allowed>" });
+        assert.equal(res.status, 200);
+
+        const mails = await mailTo(B);
+        assert.equal(mails.length, 1);
+        assert.deepEqual(mails[0].tags, ["post-rejected"]);
+        assert.match(mails[0].subject, /was not approved/);
+        assert.ok(mails[0].htmlContent.includes("Harassment &lt;not allowed&gt;"));
+        assert.ok(mails[0].textContent.includes("Harassment <not allowed>"));
+    });
+
+    test("a failed decision sends nothing", async () => {
+        const post = await heldPost(B, "Twice");
+        assert.equal((await decide(post.id, { decision: "approved" })).status, 200);
+        await flushNotifications();
+        fakeEmail.reset();
+
+        const again = await decide(post.id, { decision: "rejected", reason: "late" });
+        assert.equal(again.status, 409);
+        assert.equal((await mailTo(B)).length, 0);
+    });
+
+    test("comment decisions do not send the post-decision email", async () => {
+        const res = await ctx.api("POST", `/api/posts/${post.id}/comments`, { cookie: B.cookie, body: { body: flagged } });
+        await flushNotifications();
+        fakeEmail.reset();
+        assert.equal((await ctx.api("POST", `/api/admin/moderation/comment/${res.json.data.comment.id}/decision`,
+            { cookie: ADMIN.cookie, body: { decision: "approved" } })).status, 200);
+        assert.equal((await mailTo(B)).filter((m) => /^post-/.test(m.tags[0])).length, 0);
+    });
+
+    test("an author who opted out gets no decision email", async () => {
+        const post = await heldPost(C, "Quiet");
+        await ctx.api("PUT", "/api/users/me/notifications", { cookie: C.cookie, body: { emailNotifications: false } });
+        try {
+            assert.equal((await decide(post.id, { decision: "rejected", reason: "No" })).status, 200);
+            assert.equal((await mailTo(C)).length, 0);
+        } finally {
+            await ctx.api("PUT", "/api/users/me/notifications", { cookie: C.cookie, body: { emailNotifications: true } });
+        }
+    });
+});

@@ -48,9 +48,13 @@ send from an address on it.
 | Like | post author | At most once per (post, liker) per 24 h |
 | Chat message | the other participant | At most once per chat per 10 min. The message text is **never** emailed |
 | Post shared | recipient | |
+| Admin approves a held post | post author | "Your post … was approved", with a link |
+| Admin rejects a held post | post author | "Your post … was not approved", with the moderator's reason |
 
 Nobody is emailed about their own actions, across a block (either direction),
 or after turning notifications off.
+Moderation decision emails ignore blocks (they are about the author's own post)
+but respect the opt-out.
 
 Sending runs **in the background**: the API response never waits for Brevo, and
 a failure is logged as `[email] <event> failed: <CODE> (HTTP <status>)`. A
