@@ -1,6 +1,9 @@
 // Entry point: starts the HTTP server. The Express app itself lives in app.js
 // so the automated tests can run it in-process on a random port.
+const Sentry = require("@sentry/node");
+
 const app = require("./app");
+const { flushSentry } = require("./config/sentry");
 const pool = require("./config/db");
 const { getRedis } = require("./config/redis");
 const { aiConfig } = require("./config/ai");
@@ -8,6 +11,23 @@ const { mentionConfig } = require("./config/mentions");
 const gptWorker = require("./services/gptMentionWorker");
 
 const PORT = process.env.PORT || 5000;
+
+/**
+ * Startup failures happen outside any request, so they are reported here
+ * explicitly (Assignment 7) and sent before the process exits. `details` must
+ * be bounded, non-personal values (table names, error codes).
+ */
+async function failStartup(message, error, details = {}) {
+    console.error(message);
+    Sentry.withScope((scope) => {
+        scope.setTag("component", "startup");
+        scope.setContext("nivibox", details);
+        if (error) Sentry.captureException(error);
+        else Sentry.captureMessage(message, "fatal");
+    });
+    await flushSentry();
+    process.exit(1);
+}
 
 // Tables added by later migrations. Starting without them would make most
 // requests fail with a 500, so refuse to start and say exactly what to run.
@@ -61,8 +81,11 @@ async function checkSchema() {
         ])];
         const missing = [...rows.map((r) => r.name), ...missingColumns.map((r) => r.name)];
         console.error(`Database "${process.env.DB_NAME}" is missing: ${missing.join(", ")}.`);
-        console.error(`Run database/migrations/${scripts.join(", ")} on it first (see README.md, section 2).`);
-        process.exit(1);
+        await failStartup(
+            `Run migrations/${scripts.join(", ")} on it first (see README.md).`,
+            null,
+            { check: "schema", missing: missing.slice(0, 20), migrations: scripts }
+        );
     }
 }
 
@@ -71,8 +94,8 @@ checkSchema()
         // Express 5 passes startup errors (e.g. EADDRINUSE) to this callback.
         app.listen(PORT, (error) => {
             if (error) {
-                console.error(`Failed to start server on port ${PORT}: ${error.message}`);
-                process.exit(1);
+                failStartup(`Failed to start server on port ${PORT}: ${error.message}`, error, { check: "listen", code: error.code || "unknown" });
+                return;
             }
 
             console.log(`Server running on http://localhost:${PORT}`);
@@ -95,7 +118,8 @@ checkSchema()
             else console.log("GPT mention worker not started here (GPT_MENTION_WORKER=off): run npm run worker.");
         });
     })
-    .catch((error) => {
-        console.error(`Could not check the database schema: ${error.message}`);
-        process.exit(1);
-    });
+    .catch((error) => failStartup(
+        `Could not check the database schema: ${error.message}`,
+        error,
+        { check: "schema", code: error.code || "unknown" }
+    ));

@@ -1,4 +1,45 @@
+const Sentry = require("@sentry/node");
+
 const ApiError = require("../utils/ApiError");
+
+// 5xx answers that describe a known, expected state, not a bug: not reported.
+const EXPECTED_SERVER_CODES = new Set(["AI_NOT_CONFIGURED"]);
+
+/**
+ * True when the error must be reported to Sentry: unexpected server errors
+ * only (status >= 500). Routine 400/401/403/404/409/413/429 outcomes never are.
+ */
+function shouldReport(apiError) {
+    return apiError.status >= 500 && !EXPECTED_SERVER_CODES.has(apiError.code);
+}
+
+/** "GET /api/posts/:id" (the route pattern, never the real URL), or "unmatched". */
+function routeName(req) {
+    if (!req.route || typeof req.route.path !== "string") return `${req.method} unmatched`;
+    // Express has already reset req.baseUrl when the error reaches this
+    // handler, so the router's mount path is rebuilt from the original URL:
+    // drop as many trailing segments as the route pattern has.
+    const segments = (s) => s.split("/").filter(Boolean);
+    const urlSegments = segments((req.originalUrl || "").split(/[?#]/, 1)[0]);
+    const routeSegments = segments(req.route.path);
+    const base = urlSegments.slice(0, Math.max(0, urlSegments.length - routeSegments.length));
+    return `${req.method} /${[...base, ...routeSegments].join("/")}`;
+}
+
+/**
+ * The single place where request errors are sent to Sentry (Assignment 7).
+ * Express's own automatic capture is off (config/sentry.js), so each error is
+ * reported once. Only bounded tags are added: route pattern, error code and
+ * status. Request bodies, headers and query strings are never attached.
+ */
+function report(err, apiError, req) {
+    Sentry.withScope((scope) => {
+        scope.setTag("route", routeName(req));
+        scope.setTag("error.code", apiError.code);
+        scope.setTag("http.status_code", String(apiError.status));
+        Sentry.captureException(err instanceof Error ? err : new Error(`Non-error thrown: ${typeof err}`));
+    });
+}
 
 /** 404 for any route that no router handled. */
 function notFound(req, res, next) {
@@ -52,6 +93,8 @@ function errorHandler(err, req, res, next) {
         apiError = new ApiError(500, "INTERNAL_ERROR", "Something went wrong. Please try again later.");
     }
 
+    if (shouldReport(apiError)) report(err, apiError, req);
+
     if (res.headersSent) {
         return next(err);
     }
@@ -68,4 +111,4 @@ function errorHandler(err, req, res, next) {
     res.status(apiError.status).json(body);
 }
 
-module.exports = { notFound, errorHandler };
+module.exports = { notFound, errorHandler, shouldReport };

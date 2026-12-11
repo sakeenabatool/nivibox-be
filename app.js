@@ -14,6 +14,8 @@ require("./config/ai");
 // Same for the Brevo email settings (BREVO_API_KEY etc.).
 require("./config/email");
 require("./config/mentions");
+// SENTRY_* settings (Sentry itself is started earlier, by instrument.js).
+const { loadSentryConfig } = require("./config/sentry");
 const checkOrigin = require("./middleware/checkOrigin");
 const authenticate = require("./middleware/authenticate");
 const { AVATAR_DIR, AVATAR_ROUTE } = require("./utils/avatar");
@@ -34,6 +36,7 @@ const adminRoutes = require("./routes/adminRoutes");
 const aiRoutes = require("./routes/aiRoutes");
 const aiJobRoutes = require("./routes/aiJobRoutes");
 const mentionRoutes = require("./routes/mentionRoutes");
+const debugRoutes = require("./routes/debugRoutes");
 
 const app = express();
 
@@ -59,6 +62,10 @@ app.use(cors({
         return callback(null, false);
     },
     credentials: true,
+    // Explicit request headers: JSON/multipart Content-Type plus Sentry's
+    // distributed-tracing headers (Assignment 7), so a browser trace continues
+    // into the API. The origin stays strict (CLIENT_ORIGIN only).
+    allowedHeaders: ["Content-Type", "sentry-trace", "baggage"],
     // Lets the frontend read where its own dashboard came from (Redis or DB).
     exposedHeaders: ["X-Dashboard-Source"]
 }));
@@ -115,6 +122,9 @@ app.use("/api/admin", adminRoutes);   // authenticate + requireAdmin on every ro
 app.use("/api/ai-mention-jobs", aiJobRoutes);   // GPT mention jobs (Assignment 6)
 app.use("/api/mentionables", mentionRoutes);
 app.use("/api/ai", aiRoutes);         // authenticate + per-user rate limit on every route
+
+// Controlled monitoring errors: only with SENTRY_DEBUG_ROUTES=true, never in production.
+if (loadSentryConfig().debugRoutes) app.use("/api/debug", debugRoutes);
 
 // Unknown routes and centralised error handling (must be registered last)
 app.use(notFound);
