@@ -39,10 +39,15 @@ async function expectDbError(sql, params, code, constraint) {
 describe("Schema is unchanged", () => {
     test("tables and columns match the migrated design", async () => {
         const expected = {
+            // Assignment 6 (010_gpt_mentions.sql)
+            ai_mention_jobs: ["attempts", "comment_id", "created_at", "id", "last_error", "next_attempt_at", "post_id",
+                "requested_by", "response_comment_id", "source_version", "status", "updated_at"],
+            comment_mentions: ["added_in_version", "comment_id", "created_at", "mentioned_user_id"],
+            post_mentions: ["added_in_version", "created_at", "mentioned_user_id", "post_id"],
             audit_logs: ["changed_by", "changed_on", "id", "new_value", "old_value", "record_id", "table_name"],
             blocked_users: ["blocked_id", "blocker_id", "created_at"],
             chats: ["created_at", "id", "participant_one_id", "participant_two_id"],
-            comments: ["body", "created_at", "id", "moderation_reason", "moderation_status", "parent_comment_id",
+            comments: ["body", "content_version", "created_at", "id", "moderation_reason", "moderation_status", "parent_comment_id",
                 "post_id", "reviewed_at", "reviewed_by", "user_id"],
             comments1: ["body", "created_at", "id", "post_id", "user_id"],
             messages: ["body", "chat_id", "created_at", "id", "sender_id"],
@@ -51,12 +56,12 @@ describe("Schema is unchanged", () => {
             post_categories: ["name"],
             post_likes: ["created_at", "post_id", "user_id"],
             post_shares: ["created_at", "id", "message_id", "post_id", "recipient_id", "sender_id"],
-            posts: ["body", "category", "created_at", "id", "moderation_reason", "moderation_status", "reviewed_at", "reviewed_by",
+            posts: ["body", "category", "content_version", "created_at", "gpt_consent", "id", "moderation_reason", "moderation_status", "reviewed_at", "reviewed_by",
                 "summary", "summary_generated_at", "summary_source_hash", "summary_status", "title", "user_id", "visibility"],
             sessions: ["created_at", "expires_at", "id", "token_hash", "user_id"],
             user_name_changes: ["changed_at", "id", "new_name", "old_name", "user_id"],
             user_profile_photos: ["mime_type", "size_bytes", "storage_key", "uploaded_at", "user_id"],
-            users: ["created_at", "email", "email_notifications", "id", "name", "password_hash", "role"]
+            users: ["account_type", "created_at", "email", "email_notifications", "id", "name", "password_hash", "role"]
         };
         const { rows } = await ctx.db.query(
             `SELECT table_name, array_agg(column_name::text ORDER BY column_name) AS cols
@@ -169,6 +174,8 @@ describe("Source code checks", () => {
         "REPLY_VISIBLE_TO_VIEWER", "POST_COUNTED_FOR_VIEWER",
         // services/adminModerationService.js: fixed queue CTE and hash expression
         "QUEUE_ITEMS", "COMMENT_HASH_SQL",
+        // services/aiJobService.js: fixed column list of ai_mention_jobs
+        "JOB_COLUMNS",
         "params.length", "params.length + 1", "params.length + 2"
     ]);
     const SQL_KEYWORDS = /\b(SELECT|INSERT|UPDATE|DELETE|WHERE|FROM|ORDER BY|RETURNING)\b/;

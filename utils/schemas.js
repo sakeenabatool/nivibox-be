@@ -14,7 +14,13 @@ const postSchema = {
     title: { label: "Title", required: true, type: "string", minLength: 1, maxLength: 255 },
     body: { label: "Body", required: true, type: "string", minLength: 1, maxLength: 10000 },
     category: { label: "Category", required: false, type: "string", minLength: 1, maxLength: 30 },
-    visibility: { label: "Visibility", required: false, type: "string", lowercase: true, oneOf: ["public", "private"] }
+    visibility: { label: "Visibility", required: false, type: "string", lowercase: true, oneOf: ["public", "private"] },
+    // Assignment 6: mentions the author SELECTED in the editor ([{ userId }],
+    // GPT only), and the owner's opt-in to send a private post to GPT.
+    // mentions omitted = no mentions (an edit replaces them); gptConsent
+    // omitted on edit = unchanged.
+    mentions: { label: "mentions", required: false, type: "mentions" },
+    gptConsent: { label: "gptConsent", required: false, type: "boolean" }
 };
 
 // POST /api/admin/moderation/:type/:id/decision. A reason is required for a
@@ -57,7 +63,8 @@ const decisionSchema = {
 
 // POST /api/posts/:postId/comments and PUT /api/comments/:id
 const commentBodySchema = {
-    body: { label: "Body", required: true, type: "string", minLength: 1, maxLength: 2000 }
+    body: { label: "Body", required: true, type: "string", minLength: 1, maxLength: 2000 },
+    mentions: { label: "mentions", required: false, type: "mentions" }
 };
 
 // POST /api/comments/:commentId/replies

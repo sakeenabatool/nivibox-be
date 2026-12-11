@@ -12,10 +12,10 @@ before(async () => {
 });
 after(async () => { await ctx.teardown(); });
 
-const POST_KEYS = ["author", "body", "category", "commentCount", "createdAt", "id", "likeCount", "likedByMe", "shareCount", "title"];
-const COMMENT_KEYS = ["author", "body", "createdAt", "id", "parentCommentId", "postId", "replyCount"];
+const POST_KEYS = ["author", "body", "category", "commentCount", "createdAt", "id", "likeCount", "likedByMe", "mentions", "shareCount", "title"];
+const COMMENT_KEYS = ["aiGenerated", "author", "body", "createdAt", "id", "mentions", "parentCommentId", "postId", "replyCount"];
 // The author's own posts and comments also carry their moderation status and reason.
-const OWN_POST_KEYS = [...POST_KEYS, "moderationReason", "moderationStatus", "summary", "summaryGeneratedAt", "summaryOutdated", "summaryStatus", "visibility"].sort();
+const OWN_POST_KEYS = [...POST_KEYS, "gptConsent", "moderationReason", "moderationStatus", "summary", "summaryGeneratedAt", "summaryOutdated", "summaryStatus", "visibility"].sort();
 const OWN_COMMENT_KEYS = [...COMMENT_KEYS, "moderationReason", "moderationStatus"].sort();
 
 describe("Users", () => {
@@ -36,7 +36,7 @@ describe("Users", () => {
 
     test("profile: other users have no email; own profile includes own email", async () => {
         const other = await ctx.api("GET", `/api/users/${B.id}`, { cookie: A.cookie });
-        assert.deepEqual(keysOf(other.json.data.user), ["avatarUrl", "createdAt", "id", "isBlockedByMe", "name", "postCount"]);
+        assert.deepEqual(keysOf(other.json.data.user), ["avatarUrl", "createdAt", "id", "isAi", "isBlockedByMe", "name", "postCount"]);
 
         const own = await ctx.api("GET", `/api/users/${A.id}`, { cookie: A.cookie });
         assert.equal(own.json.data.user.email, A.email);

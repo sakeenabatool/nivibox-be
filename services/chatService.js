@@ -88,10 +88,14 @@ async function findOrCreateChat(currentUserId, otherUserId) {
         throw ApiError.validation([{ field: "userId", message: "You cannot start a chat with yourself" }]);
     }
 
-    const other = await pool.query("SELECT 1 FROM users WHERE id = $1", [otherUserId]);
+    const other = await pool.query("SELECT account_type FROM users WHERE id = $1", [otherUserId]);
 
     if (other.rowCount === 0) {
         throw ApiError.notFound("USER_NOT_FOUND", "User not found");
+    }
+    // GPT (Assignment 6) only answers @mentions: no chats, no shared posts.
+    if (other.rows[0].account_type === "ai") {
+        throw ApiError.forbidden("GPT is an AI account: mention @GPT in a post or comment instead of chatting", "AI_ACCOUNT");
     }
 
     if (await isBlockedBetween(currentUserId, otherUserId)) {

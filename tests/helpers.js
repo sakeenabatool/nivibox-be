@@ -169,7 +169,9 @@ async function setup() {
                 await pool.query(
                     `DELETE FROM ${table} m
                      WHERE (m.content_type = 'post' AND m.content_id IN (SELECT id FROM posts WHERE user_id = ANY($1::int[])))
-                        OR (m.content_type = 'comment' AND m.content_id IN (SELECT id FROM comments WHERE user_id = ANY($1::int[])))`,
+                        OR (m.content_type = 'comment' AND m.content_id IN (
+                            SELECT id FROM comments WHERE user_id = ANY($1::int[])
+                               OR post_id IN (SELECT id FROM posts WHERE user_id = ANY($1::int[]))))`,
                     [createdUserIds]
                 );
             }
