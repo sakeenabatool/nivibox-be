@@ -20,6 +20,7 @@ const ApiError = require("../utils/ApiError");
 const { withUser } = require("../utils/transaction");
 const { invalidateDashboard } = require("./dashboardService");
 const mentions = require("./mentionService");
+const notifications = require("./notificationService");
 
 const CONTENT_TYPES = ["post", "comment"];
 
@@ -252,6 +253,9 @@ async function decide(admin, type, id, { decision, reason, contentHash }) {
     // The item became visible (approved) or stays hidden (rejected): either
     // way the dashboard that counts it must be recomputed.
     await invalidateDashboard(result.dashboardOwnerId);
+
+    // Background: tell the author their post was approved or rejected.
+    if (type === "post") notifications.notifyPostDecision(id, decision, result.reason);
 
     return {
         type,

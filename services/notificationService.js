@@ -12,6 +12,8 @@
  *   - they acted on their own content (liking or commenting on their own post),
  *   - a block exists in either direction between them and the actor,
  *   - the content is not visible to them (a comment held for review, a private post).
+ * Moderation decisions (notifyPostDecision) go to the post's author whatever
+ * blocks exist, since they are about the author's own post; the opt-out still applies.
  * Likes and chat messages are throttled in memory so repeated likes or a
  * burst of messages do not flood an inbox (LIKE_DEDUPE_MS, MESSAGE_THROTTLE_MS).
  *
@@ -180,6 +182,28 @@ function notifyShare(actorId, postId, recipientId, chatId) {
     });
 }
 
+/**
+ * An admin approved or rejected a post held for review: emails the post's
+ * author. `decision` is "approved" or "rejected"; `reason` is the admin's
+ * reason (required for rejections).
+ */
+function notifyPostDecision(postId, decision, reason) {
+    dispatch(`post ${decision}`, async () => {
+        const { rows } = await pool.query(
+            `SELECT p.title, u.name, u.email, u.email_notifications AS "enabled"
+             FROM posts p JOIN users u ON u.id = p.user_id
+             WHERE p.id = $1`,
+            [postId]
+        );
+        const row = rows[0];
+        if (!row || !row.enabled || !row.email) return;
+
+        const data = { recipientName: row.name, postTitle: row.title, postId, reason };
+        if (decision === "approved") await deliver(row, templates.postApproved(data), "post-approved");
+        else if (decision === "rejected") await deliver(row, templates.postRejected(data), "post-rejected");
+    });
+}
+
 // ---------------------------------------------------------------------------
 // Preferences (the caller's own account only)
 // ---------------------------------------------------------------------------
@@ -202,7 +226,7 @@ async function setPreferences(userId, { emailNotifications }) {
 }
 
 module.exports = {
-    notifyWelcome, notifyComment, notifyLike, notifyMessage, notifyShare,
+    notifyWelcome, notifyComment, notifyLike, notifyMessage, notifyShare, notifyPostDecision,
     getPreferences, setPreferences, flushNotifications, resetThrottle,
     LIKE_DEDUPE_MS, MESSAGE_THROTTLE_MS
 };
