@@ -13,6 +13,7 @@ require("../config/mentions");
 const pool = require("../config/db");
 const { closeRedis } = require("../config/redis");
 const worker = require("../services/gptMentionWorker");
+const { flushSentry } = require("../config/sentry");
 
 worker.start();
 
@@ -22,6 +23,7 @@ async function shutdown() {
     stopping = true;
     console.log("Stopping the GPT mention worker...");
     await worker.stop();
+    await flushSentry();
     await pool.end();
     await closeRedis().catch(() => {});
     process.exit(0);

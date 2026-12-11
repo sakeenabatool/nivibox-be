@@ -27,6 +27,8 @@
  *
  * Logs: job id, status, attempt and latency only; never the key or any text.
  */
+const Sentry = require("@sentry/node");
+
 const pool = require("../config/db");
 const ApiError = require("../utils/ApiError");
 const { withUser } = require("../utils/transaction");
@@ -222,9 +224,30 @@ const SAFE_MESSAGES = {
 };
 const RETRYABLE = new Set(["AI_TIMEOUT", "AI_UNAVAILABLE", "AI_BAD_RESPONSE", "EMPTY_ANSWER", "UNEXPECTED"]);
 
+/**
+ * Background work runs outside any request, so an unexpected failure is sent
+ * to Sentry here (Assignment 7). Expected AI outcomes (timeouts, refusals,
+ * empty answers) are not: they are normal, retried, and shown to the user.
+ * Only bounded tags: component, job id, attempt. Never the post or answer text.
+ */
+function reportWorkerError(err, job) {
+    Sentry.withScope((scope) => {
+        scope.setTag("component", "gpt-worker");
+        scope.setTag("error.code", "UNEXPECTED");
+        if (job) {
+            scope.setTag("gpt_job.id", String(job.id));
+            scope.setTag("gpt_job.attempt", String(job.attempts));
+        }
+        Sentry.captureException(err instanceof Error ? err : new Error("Non-error thrown in the GPT worker"));
+    });
+}
+
 async function handleFailure(job, err) {
     const code = err instanceof ApiError || (err && err.code === "EMPTY_ANSWER") ? err.code : "UNEXPECTED";
-    if (code === "UNEXPECTED") console.error(`[gpt-job] id=${job.id} unexpected error: ${(err && err.name) || "Error"}`);
+    if (code === "UNEXPECTED") {
+        console.error(`[gpt-job] id=${job.id} unexpected error: ${(err && err.name) || "Error"}`);
+        reportWorkerError(err, job);
+    }
 
     const message = SAFE_MESSAGES[code] || "Something went wrong while GPT was answering.";
 
@@ -352,6 +375,7 @@ async function tick() {
         await drain();
     } catch (err) {
         console.error(`[gpt-job] worker error: ${(err && err.code) || (err && err.name) || "Error"}`);
+        reportWorkerError(err, null);
     } finally {
         busy = false;
         if (running) timer = setTimeout(tick, mentionConfig.pollMs);

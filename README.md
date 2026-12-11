@@ -16,3 +16,4 @@ Apply the SQL files in `migrations/` in order (`001` … `010`), for example:
 | --- | --- |
 | Email notifications (Brevo) | [docs/EMAIL_NOTIFICATIONS.md](docs/EMAIL_NOTIFICATIONS.md) |
 | @GPT mentions: env vars, worker (`npm run worker`), and how duplicates and private content are prevented | [docs/GPT_MENTIONS.md](docs/GPT_MENTIONS.md) |
+| Sentry error monitoring, tracing and privacy (`npm start` preloads `instrument.js`) | [docs/SENTRY.md](docs/SENTRY.md) |

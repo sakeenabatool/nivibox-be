@@ -1,3 +1,5 @@
+const Sentry = require("@sentry/node");
+
 const ApiError = require("../utils/ApiError");
 const authService = require("../services/authService");
 const { SESSION_COOKIE_NAME, clearSessionCookie } = require("../utils/sessionCookie");
@@ -31,6 +33,9 @@ async function authenticate(req, res, next) {
 
     req.user = session.user;          // { id, name, email, createdAt, avatarUrl } — never password_hash
     req.sessionId = session.sessionId;
+    // Monitoring sees the internal id only (no name, e-mail or IP). The scope
+    // belongs to this request, so the next request starts without a user.
+    Sentry.setUser({ id: String(session.user.id) });
     next();
 }
 
