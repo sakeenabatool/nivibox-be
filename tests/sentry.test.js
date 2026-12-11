@@ -167,6 +167,37 @@ describe("Repeated failures", () => {
     });
 });
 
+describe("Demo failures (debug routes)", () => {
+    test("a database error becomes one 500 event tagged with its route", async () => {
+        const user = await ctx.createUser("sentry-db");
+        const res = await ctx.api("POST", "/api/debug/db-error", { cookie: user.cookie, body: {} });
+        assert.equal(res.status, 500);
+        assert.equal(res.json.error.code, "INTERNAL_ERROR");
+
+        const events = await flushed();
+        assert.equal(events.length, 1);
+        assert.equal(events[0].tags.route, "POST /api/debug/db-error");
+        assert.match(events[0].exception.values[0].value, /sentry_demo_missing_table/);
+    });
+
+    test("a failure after the response is captured once and the server keeps serving", async () => {
+        const user = await ctx.createUser("sentry-bg");
+        const res = await ctx.api("POST", "/api/debug/background-error", { cookie: user.cookie, body: {} });
+        assert.equal(res.status, 202);
+
+        await new Promise((resolve) => setTimeout(resolve, 800));
+        const events = await flushed();
+        assert.equal(events.length, 1);
+        assert.equal(events[0].tags.component, "background-demo");
+        assert.equal((await ctx.api("GET", "/api/auth/me", { cookie: user.cookie })).status, 200);
+    });
+
+    test("debug routes need a session", async () => {
+        assert.equal((await ctx.api("POST", "/api/debug/db-error", { body: {} })).status, 401);
+        assert.deepEqual(await flushed(), []);
+    });
+});
+
 describe("Scrubbing (second line of defence)", () => {
     test("free text: keys, tokens, e-mails and key=value secrets are masked", () => {
         const text = scrubText("user a.b@example.com key sk-proj-ABCDEFGH12345 brevo xkeysib-0123456789abcdef Bearer abc.def password=hunter2 token: xyz");

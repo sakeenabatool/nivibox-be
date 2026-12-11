@@ -265,7 +265,16 @@ http://localhost:5173.
    - In Sentry, go to Explore > Traces and search `span.op:cache.get`.
    - Compare the two `GET /api/dashboard` spans. The miss has a *dashboard
      load from PostgreSQL* child span; the hit does not.
-6. **Normal app still works.** Log in and out, use the feed, and open the
+6. **More controlled failures** (same page). Each creates exactly one issue:
+
+   | Button | Project | What it shows |
+   | --- | --- | --- |
+   | Trigger a database error | nivibox-be | A PostgreSQL error (missing table) becomes the safe 500; the trace shows the failed `db` span |
+   | Start a failing background job | nivibox-be | Answers 202, fails half a second later outside the request; tagged `component=background-demo`, the server keeps running |
+   | Crash a click handler | nivibox-fe | An event-handler error: no fallback screen, caught by the global handler |
+   | Reject a promise | nivibox-fe | An unhandled promise rejection |
+   | Trigger a network failure | nivibox-fe | A request with no response: `ApiRequestError`, `api.outcome=network_error` |
+7. **Normal app still works.** Log in and out, use the feed, and open the
    dashboard.
 
 Automated: `npm test` in the backend includes `tests/sentry.test.js`. It uses
