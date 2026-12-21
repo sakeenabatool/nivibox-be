@@ -61,7 +61,13 @@ describe("Schema is unchanged", () => {
             sessions: ["created_at", "expires_at", "id", "token_hash", "user_id"],
             user_name_changes: ["changed_at", "id", "new_name", "old_name", "user_id"],
             user_profile_photos: ["mime_type", "size_bytes", "storage_key", "uploaded_at", "user_id"],
-            users: ["account_type", "created_at", "email", "email_notifications", "id", "name", "password_hash", "role"]
+            users: ["account_type", "created_at", "email", "email_notifications", "id", "name", "password_hash", "role"],
+            // Assignment 8 (011_stripe_badge_payments.sql)
+            payment_transactions: ["amount_minor", "checkout_expires_at", "created_at", "currency", "failure_code",
+                "failure_message", "id", "paid_at", "product_code", "refunded_at", "refunded_minor", "status",
+                "stripe_checkout_session_id", "stripe_payment_intent_id", "updated_at", "user_id"],
+            stripe_webhook_events: ["event_type", "outcome", "payment_transaction_id", "processed_at", "stripe_event_id"],
+            user_badges: ["badge_type", "granted_at", "payment_transaction_id", "revoked_at", "user_id"]
         };
         const { rows } = await ctx.db.query(
             `SELECT table_name, array_agg(column_name::text ORDER BY column_name) AS cols
@@ -176,6 +182,9 @@ describe("Source code checks", () => {
         "QUEUE_ITEMS", "COMMENT_HASH_SQL",
         // services/aiJobService.js: fixed column list of ai_mention_jobs
         "JOB_COLUMNS",
+        // services/paymentService.js (Assignment 8): fixed column list / SELECT
+        // of payment_transactions and the fixed active-badge condition
+        "TX_COLUMNS", "ADMIN_SELECT", "userIdSql", 'HAS_OFFICIAL_BADGE_SQL("u.id")',
         "params.length", "params.length + 1", "params.length + 2"
     ]);
     const SQL_KEYWORDS = /\b(SELECT|INSERT|UPDATE|DELETE|WHERE|FROM|ORDER BY|RETURNING)\b/;

@@ -8,6 +8,7 @@ const pool = require("./config/db");
 const { getRedis } = require("./config/redis");
 const { aiConfig } = require("./config/ai");
 const { mentionConfig } = require("./config/mentions");
+const { stripeConfig } = require("./config/stripe");
 const gptWorker = require("./services/gptMentionWorker");
 
 const PORT = process.env.PORT || 5000;
@@ -42,7 +43,10 @@ const REQUIRED_TABLES = {
     moderation_decisions: "007_ai_moderation_and_roles.sql",
     post_mentions: "010_gpt_mentions.sql",
     comment_mentions: "010_gpt_mentions.sql",
-    ai_mention_jobs: "010_gpt_mentions.sql"
+    ai_mention_jobs: "010_gpt_mentions.sql",
+    payment_transactions: "011_stripe_badge_payments.sql",
+    stripe_webhook_events: "011_stripe_badge_payments.sql",
+    user_badges: "011_stripe_badge_payments.sql"
 };
 
 // Columns added to EXISTING tables by later migrations ("table.column").
@@ -106,6 +110,15 @@ checkSchema()
                 console.log(`AI enabled: model=${aiConfig.model} moderation=${aiConfig.moderationModel} maxInputChars=${aiConfig.maxInputChars}`);
             } else {
                 console.warn("AI disabled: OPENAI_API_KEY is not set. New posts and comments stay in pending_review until an admin reviews them.");
+            }
+
+            // Never logs a key or secret, only whether they are set.
+            if (stripeConfig.enabled) {
+                const product = stripeConfig.products.official_badge;
+                console.log(`Stripe SANDBOX payments enabled: official badge = ${product.amountMinor} minor units ${product.currency}.` +
+                    (stripeConfig.webhookEnabled ? "" : " STRIPE_WEBHOOK_SECRET is not set: payments cannot be confirmed."));
+            } else {
+                console.warn("Stripe payments disabled: STRIPE_SECRET_KEY is not set.");
             }
 
             // Connect the optional dashboard cache in the background. If Redis

@@ -3,6 +3,7 @@ const ApiError = require("../utils/ApiError");
 const { USER_AVATAR_URL } = require("../utils/avatar");
 const { NAME_CHANGE_AVAILABLE_AT } = require("../utils/nameChange");
 const { noBlockBetweenSql } = require("./blockService");
+const { HAS_OFFICIAL_BADGE_SQL } = require("./paymentService");
 
 // getUserProfile postCount: published public posts, plus all of the caller's
 // own (the same posts GET /api/users/:id/posts lists for the caller, $2).
@@ -71,7 +72,8 @@ async function getUserProfile(currentUserId, userId, db = pool) {
                     SELECT 1 FROM blocked_users b
                     WHERE b.blocker_id = $2 AND b.blocked_id = u.id
                 ) AS "isBlockedByMe",
-                u.account_type = 'ai' AS "isAi"
+                u.account_type = 'ai' AS "isAi",
+                ${HAS_OFFICIAL_BADGE_SQL("u.id")} AS "officialBadge"
          FROM users u
          WHERE u.id = $1`,
         [userId, currentUserId]
@@ -91,7 +93,8 @@ async function getUserProfile(currentUserId, userId, db = pool) {
             createdAt: row.createdAt,
             avatarUrl: row.avatarUrl,
             postCount: row.postCount,
-            nameChangeAvailableAt: row.nameChangeAvailableAt   // null = may change now
+            nameChangeAvailableAt: row.nameChangeAvailableAt,   // null = may change now
+            officialBadge: row.officialBadge   // purchased app badge (Assignment 8), NOT identity verification
         };
     }
 
@@ -102,7 +105,8 @@ async function getUserProfile(currentUserId, userId, db = pool) {
         avatarUrl: row.avatarUrl,
         postCount: row.postCount,
         isBlockedByMe: row.isBlockedByMe,
-        isAi: row.isAi   // the GPT account (Assignment 6): no chat, follow or profile controls
+        isAi: row.isAi,   // the GPT account (Assignment 6): no chat, follow or profile controls
+        officialBadge: row.officialBadge
     };
 }
 

@@ -3,7 +3,7 @@ const Sentry = require("@sentry/node");
 const ApiError = require("../utils/ApiError");
 
 // 5xx answers that describe a known, expected state, not a bug: not reported.
-const EXPECTED_SERVER_CODES = new Set(["AI_NOT_CONFIGURED"]);
+const EXPECTED_SERVER_CODES = new Set(["AI_NOT_CONFIGURED", "PAYMENTS_NOT_CONFIGURED"]);
 
 /**
  * True when the error must be reported to Sentry: unexpected server errors

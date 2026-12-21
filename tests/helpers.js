@@ -176,6 +176,18 @@ async function setup() {
                 );
             }
 
+            // Sandbox payment rows (migration 011) use ON DELETE RESTRICT so
+            // the ledger outlives account edits; remove this run's rows first.
+            await pool.query(
+                `DELETE FROM stripe_webhook_events WHERE payment_transaction_id IN
+                     (SELECT id FROM payment_transactions WHERE user_id = ANY($1::int[]))`,
+                [createdUserIds]
+            );
+            await pool.query("DELETE FROM user_badges WHERE user_id = ANY($1::int[])", [createdUserIds]);
+            // Test-signed events that matched no transaction (ids made by tests/payments.test.js).
+            await pool.query("DELETE FROM stripe_webhook_events WHERE payment_transaction_id IS NULL AND stripe_event_id LIKE 'evt\\_test\\_%'");
+            await pool.query("DELETE FROM payment_transactions WHERE user_id = ANY($1::int[])", [createdUserIds]);
+
             // Guarded: only users created by THIS run, and only test emails.
             await pool.query(
                 "DELETE FROM users WHERE id = ANY($1::int[]) AND email LIKE $2",

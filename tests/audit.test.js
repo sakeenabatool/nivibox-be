@@ -68,7 +68,7 @@ describe("1. Only changed fields are recorded", () => {
         const res = await ctx.api("PATCH", "/api/users/me", { cookie: A.cookie, body: { name: newName } });
         assert.equal(res.status, 200, res.text);
         assert.equal(res.json.data.user.name, newName);
-        assert.deepEqual(keys(res.json.data.user), ["avatarUrl", "createdAt", "email", "id", "name", "nameChangeAvailableAt", "postCount"],
+        assert.deepEqual(keys(res.json.data.user), ["avatarUrl", "createdAt", "email", "id", "name", "nameChangeAvailableAt", "officialBadge", "postCount"],
             "response shape is unchanged");
 
         const rows = await auditRows("users", A.id);

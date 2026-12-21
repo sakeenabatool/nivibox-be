@@ -36,7 +36,7 @@ describe("Users", () => {
 
     test("profile: other users have no email; own profile includes own email", async () => {
         const other = await ctx.api("GET", `/api/users/${B.id}`, { cookie: A.cookie });
-        assert.deepEqual(keysOf(other.json.data.user), ["avatarUrl", "createdAt", "id", "isAi", "isBlockedByMe", "name", "postCount"]);
+        assert.deepEqual(keysOf(other.json.data.user), ["avatarUrl", "createdAt", "id", "isAi", "isBlockedByMe", "name", "officialBadge", "postCount"]);
 
         const own = await ctx.api("GET", `/api/users/${A.id}`, { cookie: A.cookie });
         assert.equal(own.json.data.user.email, A.email);

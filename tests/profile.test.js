@@ -284,7 +284,7 @@ describe("Name change with a 144-hour cooldown", () => {
     });
 
     test("the own-profile shape includes the cooldown field; nothing private leaks", async () => {
-        assert.deepEqual(keysOf(await me(A)), ["avatarUrl", "createdAt", "email", "id", "name", "nameChangeAvailableAt", "postCount"]);
+        assert.deepEqual(keysOf(await me(A)), ["avatarUrl", "createdAt", "email", "id", "name", "nameChangeAvailableAt", "officialBadge", "postCount"]);
         assert.deepEqual(ctx.findLeaks(), []);
     });
 });
