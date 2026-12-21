@@ -6,9 +6,12 @@
   "scripts": {
     "start": "node --import ./instrument.js server.js",
     "dev": "nodemon --exec \"node --import ./instrument.js\" server.js",
-    "test": "node --test --test-concurrency=1 \"tests/**/*.test.js\"",
+    "test": "node --env-file-if-exists=.env.test --test --test-concurrency=1 \"tests/**/*.test.js\"",
     "seed:admin": "node scripts/seedAdmin.js",
-    "worker": "node --import ./instrument.js scripts/gptWorker.js"
+    "worker": "node --import ./instrument.js scripts/gptWorker.js",
+    "test:unit": "node --test \"tests/unit/*.test.js\"",
+    "db:migrate:test": "node --env-file-if-exists=.env.test scripts/migrateTest.js",
+    "start:e2e": "node --env-file-if-exists=.env.test server.js"
   },
   "keywords": [],
   "author": "",
@@ -31,5 +34,8 @@
   },
   "devDependencies": {
     "nodemon": "^3.1.14"
+  },
+  "engines": {
+    "node": ">=22.9"
   }
 }

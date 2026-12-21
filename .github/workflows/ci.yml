@@ -1,0 +1,76 @@
+# Pull-request gate for nivibox-be (Assignment 9).
+# Checks only: nothing is deployed and no production secret is used.
+# The required status check is the job name: backend-checks.
+name: Backend checks
+
+on:
+  pull_request:
+    branches: [development, main]
+  push:
+    branches: [development, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: nivibox_test
+          POSTGRES_USER: nivibox_test
+          POSTGRES_PASSWORD: test_only_password
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U nivibox_test -d nivibox_test"
+          --health-interval 10s --health-timeout 5s --health-retries 5
+      # Lets the cache tests run instead of being skipped.
+      redis:
+        image: redis:7
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s --health-timeout 5s --health-retries 5
+
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: 5432
+      DB_NAME: nivibox_test
+      DB_USER: nivibox_test
+      DB_PASSWORD: test_only_password
+      REDIS_URL: redis://127.0.0.1:6379
+      CLIENT_ORIGIN: http://localhost:5173
+      NODE_ENV: test
+      # External services stay off: the tests use fakes for all of them.
+      OPENAI_API_KEY: ''
+      BREVO_API_KEY: ''
+      STRIPE_SECRET_KEY: ''
+      STRIPE_WEBHOOK_SECRET: ''
+      SENTRY_DSN: ''
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Unit tests (no database)
+        run: npm run test:unit
+
+      - name: Apply migrations in filename order to the fresh test database
+        run: npm run db:migrate:test
+
+      - name: Unit, database and API tests
+        run: npm test
