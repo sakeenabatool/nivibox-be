@@ -7,9 +7,15 @@ const path = require("path");
 const fs = require("fs");
 const { chromium } = require("playwright-core");
 
-const backendDir = process.argv[2] || path.join(__dirname, "..", "backend");
+const backendDir = process.argv[2] || path.join(__dirname, "..");
 const outDir = process.argv[3] || path.join(__dirname, "out");
-require(path.join(backendDir, "node_modules", "dotenv")).config({ path: path.join(backendDir, ".env"), quiet: true });
+// backend/.env.test first (it wins), then backend/.env for anything it leaves out.
+// The browser test writes and deletes rows, so it only ever uses a *_test
+// database: start the backend with `npm run start:e2e` (same .env.test).
+const dotenv = require(path.join(backendDir, "node_modules", "dotenv"));
+dotenv.config({ path: path.join(backendDir, ".env.test"), quiet: true });
+dotenv.config({ path: path.join(backendDir, ".env"), quiet: true });
+require(path.join(backendDir, "scripts", "migrateTest")).assertTestDatabase(process.env.DB_NAME);
 const { Client } = require("pg");
 
 const APP = "http://localhost:5173";
@@ -199,6 +205,44 @@ function instrument(label, page) {
         await A.page.getByRole("link", { name: A.name }).waitFor();
     });
 
+    // ------------------------------------------------------------------ MODERATION (Assignment 9)
+    // Tests never call OpenAI, so automated moderation is off and every new
+    // post and comment waits in pending_review for an admin, exactly as in the
+    // real app without an AI key. User C acts as the admin: the role is set in
+    // the TEST database (registration can never create an admin), and approval
+    // goes through the real admin API / review page.
+    const adminCookie = async () => {
+        const cookie = (await C.context.cookies(API_ORIGIN)).find((c) => c.name === "nivibox_session");
+        return `nivibox_session=${cookie.value}`;
+    };
+    async function approve(type, id) {
+        const res = await fetch(`${API}/admin/moderation/${type}/${id}/decision`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: APP, Cookie: await adminCookie() },
+            body: JSON.stringify({ decision: "approved" })
+        });
+        check(res.status === 200, `admin approval of ${type} ${id} failed (${res.status})`);
+    }
+    /** Approves every pending post and comment written by the E2E users A and B. */
+    async function approvePending() {
+        const authors = [A.id, B.id];
+        for (const { id } of await q("SELECT id FROM posts WHERE moderation_status = 'pending_review' AND user_id = ANY($1::int[])", [authors])) {
+            await approve("post", id);
+        }
+        for (const { id } of await q("SELECT id FROM comments WHERE moderation_status = 'pending_review' AND user_id = ANY($1::int[]) ORDER BY id", [authors])) {
+            await approve("comment", id);
+        }
+    }
+
+    await step("User C is made an admin in the test database; the admin API accepts C and refuses A", async () => {
+        await q("UPDATE users SET role = 'admin' WHERE id = $1", [C.id]);
+        const asAdmin = await fetch(`${API}/admin/moderation/queue`, { headers: { Cookie: await adminCookie() } });
+        check(asAdmin.status === 200, `admin queue answered ${asAdmin.status}`);
+        expectHttp("GET", /\/api\/admin\/moderation\/queue/, 403, "ordinary user calls the admin API (intentional)");
+        const asUser = await A.page.evaluate(async (api) => (await fetch(`${api}/admin/moderation/queue`, { credentials: "include" })).status, API);
+        check(asUser === 403, `ordinary user got ${asUser} from the admin API`);
+    });
+
     // ------------------------------------------------------------------ POSTS
     console.log("\n[Posts]");
     let postId;
@@ -241,6 +285,18 @@ function instrument(label, page) {
         await card.getByRole("heading", { name: `${title} (edited)` }).waitFor({ timeout: 10000 });
         const rows = await q("SELECT title FROM posts WHERE id = $1", [postId]);
         check(rows[0].title === `${title} (edited)`, "DB not updated");
+    });
+
+    await step("Without AI moderation the post waits for review; the admin approves it on the Review queue page", async () => {
+        check((await q("SELECT moderation_status FROM posts WHERE id = $1", [postId]))[0].moderation_status === "pending_review",
+            "post was published without review");
+        await C.page.goto(`${APP}/admin/review`);
+        await C.page.getByRole("heading", { name: "Review queue" }).waitFor({ timeout: 10000 });
+        const item = C.page.locator(`li[data-review="post-${postId}"]`);
+        await item.getByRole("button", { name: "Approve" }).click();
+        await item.waitFor({ state: "detached", timeout: 10000 });
+        const rows = await q("SELECT moderation_status, reviewed_by FROM posts WHERE id = $1", [postId]);
+        check(rows[0].moderation_status === "published" && rows[0].reviewed_by === C.id, "post not published by the admin");
     });
 
     await step("Another user sees the post without Edit/Delete; a direct API edit is refused (403)", async () => {
@@ -294,6 +350,7 @@ function instrument(label, page) {
     });
 
     await step("A replies to B's comment; the reply appears underneath that parent", async () => {
+        await approvePending();
         await A.page.goto(`${APP}/posts/${postId}`);
         const parent = A.page.locator(`li.comment[data-comment-id="${commentId}"]`);
         await parent.waitFor({ timeout: 10000 });
@@ -310,6 +367,7 @@ function instrument(label, page) {
     });
 
     await step("After reload, replies are hidden behind 'View replies (1)' and load under the right parent", async () => {
+        await approvePending();
         await B.page.goto(`${APP}/posts/${postId}`);
         const parent = B.page.locator(`li.comment[data-comment-id="${commentId}"]`);
         await parent.getByRole("button", { name: "View replies (1)" }).click();
@@ -324,20 +382,24 @@ function instrument(label, page) {
         await parentBox.getByRole("button", { name: "Edit" }).click();
         await parentBox.getByLabel("Edit comment").fill("Nice post, A! (edited)");
         await parentBox.getByRole("button", { name: "Save" }).click();
-        await parentBox.getByText("Nice post, A! (edited)").waitFor({ timeout: 10000 });
+        // The mention editor mirrors typed text, so wait for the editor to close first.
+        await parentBox.getByLabel("Edit comment").waitFor({ state: "detached", timeout: 10000 });
+        await parentBox.getByText("Nice post, A! (edited)", { exact: true }).first().waitFor({ timeout: 10000 });
         const rows = await q("SELECT body FROM comments WHERE id = $1", [commentId]);
         check(rows[0].body === "Nice post, A! (edited)", "DB not updated");
     });
 
     await step("Non-author editing/deleting a comment via API is refused (403)", async () => {
+        await approvePending();   // the edit sent the comment back to review; hidden content answers 404
         expectHttp("PUT", new RegExp(`/api/comments/${commentId}$`), 403, "A edits B's comment via API (intentional)");
         expectHttp("DELETE", new RegExp(`/api/comments/${replyId}$`), 403, "B deletes A's reply via API (intentional)");
-        const s1 = await A.page.evaluate(async ({ api, id }) => (await fetch(`${api}/comments/${id}`, { method: "PUT", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ body: "x" }) })).status, { api: API, id: commentId });
+        const s1 = await A.page.evaluate(async ({ api, id }) => (await fetch(`${api}/comments/${id}`, { method: "PUT", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ body: "Hijacked by another user" }) })).status, { api: API, id: commentId });
         const s2 = await B.page.evaluate(async ({ api, id }) => (await fetch(`${api}/comments/${id}`, { method: "DELETE", credentials: "include" })).status, { api: API, id: replyId });
         check(s1 === 403 && s2 === 403, `expected 403/403, got ${s1}/${s2}`);
     });
 
     await step("Author deletes their reply; it disappears and the count updates", async () => {
+        await approvePending();
         await A.page.goto(`${APP}/posts/${postId}`);
         const parent = A.page.locator(`li.comment[data-comment-id="${commentId}"]`);
         await parent.getByRole("button", { name: "View replies (1)" }).click();
@@ -571,6 +633,7 @@ function instrument(label, page) {
     console.log("\n[UI states and navigation]");
 
     await step("Network failure shows an error with Try again, which recovers with real data", async () => {
+        await approvePending();
         await B.page.route("**/api/posts?*", (route) => { intentionallyAborted.add(route.request().url()); return route.abort("connectionrefused"); });
         await B.page.goto(`${APP}/`);
         await B.page.getByText(`Cannot reach the server at ${API}. Check that the backend is running and that CLIENT_ORIGIN in backend/.env matches this page's address (${APP}).`).waitFor({ timeout: 10000 });

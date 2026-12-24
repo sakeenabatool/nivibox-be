@@ -27,6 +27,7 @@ const { fake: fakeAi } = require("./fakeAi");
 const { setEmailTransport } = require("../services/emailClient");
 const { flushNotifications, resetThrottle } = require("../services/notificationService");
 const { fake: fakeEmail } = require("./fakeEmail");
+const { assertTestDatabase } = require("../scripts/migrateTest");
 
 const ORIGIN = app.locals.clientOrigin;
 const TEST_EMAIL_PREFIX = "nivibox.test.";
@@ -47,6 +48,11 @@ function startServer() {
  * Creates a test context: server, HTTP client, user factory and teardown.
  */
 async function setup() {
+    // Tests create and delete rows, so they only ever run against a dedicated
+    // test database (nivibox_test locally and in CI), never the development
+    // database. `npm test` loads backend/.env.test, which sets DB_NAME.
+    assertTestDatabase(process.env.DB_NAME);
+
     // Every suite uses the fake OpenAI client: tests never make network calls.
     fakeModeration.reset();
     setModerationClient(fakeModeration);
