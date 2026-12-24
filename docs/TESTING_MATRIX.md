@@ -129,12 +129,16 @@ Required status checks: **backend-checks** (nivibox-be) and
 **frontend-checks** (nivibox-fe), from `.github/workflows/ci.yml`. Both run on
 pull requests and pushes to `development` and `main`. No deployment, no secrets.
 
+`development` and `main` are protected in both repositories: a pull request, one
+approval and an up-to-date green required check are needed, with no bypass for
+administrators. Backend PR 4 was merged before this protection was turned on.
+
 | Repo | PR | Link | Checks |
 | --- | --- | --- | --- |
-| nivibox-be | `feature/tests-and-ci -> development` | _add link_ | _red-to-green example, then green_ |
-| nivibox-be | `development -> main` | _add link_ | _green_ |
-| nivibox-fe | `feature/tests-and-ci -> development` | _add link_ | _green_ |
-| nivibox-fe | `development -> main` | _add link_ | _green_ |
+| nivibox-be | `feature/tests-and-ci -> development` | [PR 4](https://github.com/sakeenabatool/nivibox-be/pull/4) | [green](https://github.com/sakeenabatool/nivibox-be/actions/runs/51585710038) |
+| nivibox-be | `development -> main` | [PR 5](https://github.com/sakeenabatool/nivibox-be/pull/5) | see [checks](https://github.com/sakeenabatool/nivibox-be/pull/5/checks) |
+| nivibox-fe | `feature/tests-and-ci -> development` | [PR 3](https://github.com/sakeenabatool/nivibox-fe/pull/3) | red-to-green example: [red](https://github.com/sakeenabatool/nivibox-fe/actions/runs/50802356259), then [checks](https://github.com/sakeenabatool/nivibox-fe/pull/3/checks) after the demo test was removed |
+| nivibox-fe | `development -> main` | [PR 4](https://github.com/sakeenabatool/nivibox-fe/pull/4) | runs once PR 3 is merged; see [checks](https://github.com/sakeenabatool/nivibox-fe/pull/4/checks) |
 
 Screenshots (redact account data, keys, cookies, payment details and private
 post or chat text): `evidence/assignment-9/`.
