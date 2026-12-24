@@ -1,3 +1,5 @@
+const Sentry = require("@sentry/node");
+
 const dashboardService = require("../services/dashboardService");
 const { sendSuccess } = require("../utils/respond");
 const ApiError = require("../utils/ApiError");
@@ -34,6 +36,30 @@ function parsePeriod(query) {
  * Only ids, the validated period, fixed words and a duration are logged:
  * never tokens, cookies, request text or post/comment content.
  */
+/**
+ * Cache outcome for Sentry (Assignment 7): hit (Redis), miss (loaded from the
+ * DB and cached) or fallback (Redis unavailable, served from the DB). Set as a
+ * tag (errors) and on the request's root span (traces), so a warm and a cold
+ * request can be compared in Sentry.
+ */
+function cacheOutcome(cache) {
+    if (cache === "hit") return "hit";
+    if (cache === "unavailable") return "fallback";
+    return "miss";   // "miss" or an unreadable cached value ("invalid")
+}
+
+function tagCacheOutcome(source, cache) {
+    const outcome = cacheOutcome(cache);
+    Sentry.setTag("dashboard.cache", outcome);
+    Sentry.setTag("dashboard.source", source);
+    const span = Sentry.getActiveSpan();
+    if (span) {
+        const root = Sentry.getRootSpan(span);
+        root.setAttribute("dashboard.cache", outcome);
+        root.setAttribute("dashboard.source", source);
+    }
+}
+
 async function getDashboard(req, res) {
     const started = Date.now();
     const userId = req.user.id;
@@ -44,6 +70,7 @@ async function getDashboard(req, res) {
         period = parsePeriod(req.query);
         const { data, source, cache } = await dashboardService.getDashboard(userId, period);
         outcome = `source=${source} cache=${cache}`;
+        tagCacheOutcome(source, cache);
 
         res.set({ "X-Dashboard-Source": source, "Cache-Control": "private, no-store" });
         sendSuccess(res, 200, data);
@@ -55,4 +82,4 @@ async function getDashboard(req, res) {
     }
 }
 
-module.exports = { getDashboard };
+module.exports = { getDashboard, cacheOutcome };

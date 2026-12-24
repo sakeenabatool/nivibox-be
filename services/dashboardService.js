@@ -1,3 +1,5 @@
+const Sentry = require("@sentry/node");
+
 const { withTransaction } = require("../utils/transaction");
 const { getRedis, withRedisTimeout } = require("../config/redis");
 
@@ -280,7 +282,15 @@ async function getDashboard(userId, period) {
     let cache;
 
     try {
-        const cached = await withRedisTimeout(getRedis().get(key));
+        // A cache.get span (Sentry's cache convention) shows hit/miss and its duration.
+        const cached = await Sentry.startSpan(
+            { name: "dashboard cache lookup", op: "cache.get", attributes: { "cache.key": [key], "dashboard.period": period } },
+            async (span) => {
+                const value = await withRedisTimeout(getRedis().get(key));
+                span.setAttribute("cache.hit", value !== null);
+                return value;
+            }
+        );
 
         if (cached !== null) {
             const data = parseCached(cached, period);
@@ -293,7 +303,10 @@ async function getDashboard(userId, period) {
         cache = "unavailable";
     }
 
-    const data = await loadDashboard(userId, period);
+    const data = await Sentry.startSpan(
+        { name: "dashboard load from PostgreSQL", op: "db.query.dashboard", attributes: { "dashboard.period": period } },
+        () => loadDashboard(userId, period)
+    );
 
     if (cache !== "unavailable") {
         try {

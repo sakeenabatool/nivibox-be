@@ -120,6 +120,49 @@ async function callStructured({ label, instructions, input, schemaName, schema, 
     }
 }
 
+/**
+ * One plain-text Responses API call (GPT mention answers). Resolves to the
+ * answer text (response.output_text), "" when there is none, or null when the
+ * model refused. Errors are mapped exactly like callStructured. A reply cut
+ * at max_output_tokens is still returned (status "incomplete").
+ */
+async function callText({ label, instructions, input, maxOutputTokens }) {
+    let response;
+    try {
+        response = await getClient().responses.create(
+            { model: aiConfig.model, instructions, input, max_output_tokens: maxOutputTokens, store: false },
+            { timeout: ATTEMPT_TIMEOUT_MS, maxRetries: MAX_RETRIES, signal: AbortSignal.timeout(OVERALL_TIMEOUT_MS) }
+        );
+    } catch (err) {
+        const apiError = toApiError(err);
+        const status = err instanceof APIError && Number.isInteger(err.status) ? ` (HTTP ${err.status})` : "";
+        console.warn(`[ai] ${label} failed: ${apiError.code}${status}`);
+        throw apiError;
+    }
+
+    if (!response || typeof response !== "object" || !Array.isArray(response.output) ||
+        !["completed", "incomplete"].includes(response.status)) {
+        throw badResponse();
+    }
+
+    let text = "";
+    for (const item of response.output) {
+        if (!item || item.type !== "message" || !Array.isArray(item.content)) continue;
+        for (const part of item.content) {
+            if (part && part.type === "refusal") return null;
+            if (part && part.type === "output_text" && typeof part.text === "string") text += part.text;
+        }
+    }
+    // The SDK also offers response.output_text (the same concatenation).
+    if (!text && typeof response.output_text === "string") text = response.output_text;
+    return text.trim();
+}
+
+/** True when an OpenAI client is available (a key is configured, or tests injected a fake). */
+function isAiAvailable() {
+    return Boolean(injectedClient) || aiConfig.enabled;
+}
+
 /** Collapses whitespace to single spaces and cuts to `max` characters (with "…"). "" if not a string. */
 function cleanLine(value, max) {
     if (typeof value !== "string") return "";
@@ -128,4 +171,4 @@ function cleanLine(value, max) {
     return chars.length <= max ? oneLine : `${chars.slice(0, max - 1).join("").trimEnd()}…`;
 }
 
-module.exports = { callStructured, setAiClient, cleanLine, OVERALL_TIMEOUT_MS };
+module.exports = { callStructured, callText, isAiAvailable, setAiClient, cleanLine, OVERALL_TIMEOUT_MS };

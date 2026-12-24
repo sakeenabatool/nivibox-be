@@ -27,6 +27,7 @@ const { fake: fakeAi } = require("./fakeAi");
 const { setEmailTransport } = require("../services/emailClient");
 const { flushNotifications, resetThrottle } = require("../services/notificationService");
 const { fake: fakeEmail } = require("./fakeEmail");
+const { assertTestDatabase } = require("../scripts/migrateTest");
 
 const ORIGIN = app.locals.clientOrigin;
 const TEST_EMAIL_PREFIX = "nivibox.test.";
@@ -47,6 +48,11 @@ function startServer() {
  * Creates a test context: server, HTTP client, user factory and teardown.
  */
 async function setup() {
+    // Tests create and delete rows, so they only ever run against a dedicated
+    // test database (nivibox_test locally and in CI), never the development
+    // database. `npm test` loads backend/.env.test, which sets DB_NAME.
+    assertTestDatabase(process.env.DB_NAME);
+
     // Every suite uses the fake OpenAI client: tests never make network calls.
     fakeModeration.reset();
     setModerationClient(fakeModeration);
@@ -169,10 +175,24 @@ async function setup() {
                 await pool.query(
                     `DELETE FROM ${table} m
                      WHERE (m.content_type = 'post' AND m.content_id IN (SELECT id FROM posts WHERE user_id = ANY($1::int[])))
-                        OR (m.content_type = 'comment' AND m.content_id IN (SELECT id FROM comments WHERE user_id = ANY($1::int[])))`,
+                        OR (m.content_type = 'comment' AND m.content_id IN (
+                            SELECT id FROM comments WHERE user_id = ANY($1::int[])
+                               OR post_id IN (SELECT id FROM posts WHERE user_id = ANY($1::int[]))))`,
                     [createdUserIds]
                 );
             }
+
+            // Sandbox payment rows (migration 011) use ON DELETE RESTRICT so
+            // the ledger outlives account edits; remove this run's rows first.
+            await pool.query(
+                `DELETE FROM stripe_webhook_events WHERE payment_transaction_id IN
+                     (SELECT id FROM payment_transactions WHERE user_id = ANY($1::int[]))`,
+                [createdUserIds]
+            );
+            await pool.query("DELETE FROM user_badges WHERE user_id = ANY($1::int[])", [createdUserIds]);
+            // Test-signed events that matched no transaction (ids made by tests/payments.test.js).
+            await pool.query("DELETE FROM stripe_webhook_events WHERE payment_transaction_id IS NULL AND stripe_event_id LIKE 'evt\\_test\\_%'");
+            await pool.query("DELETE FROM payment_transactions WHERE user_id = ANY($1::int[])", [createdUserIds]);
 
             // Guarded: only users created by THIS run, and only test emails.
             await pool.query(

@@ -10,7 +10,11 @@
  */
 const path = require("path");
 const fs = require("fs");
-require(path.join(__dirname, "..", "backend", "node_modules", "dotenv")).config({ path: path.join(__dirname, "..", "backend", ".env"), quiet: true });
+// backend/.env.test wins over backend/.env; only a *_test database is accepted.
+const dotenv = require(path.join(__dirname, "..", "node_modules", "dotenv"));
+dotenv.config({ path: path.join(__dirname, "..", ".env.test"), quiet: true });
+dotenv.config({ path: path.join(__dirname, "..", ".env"), quiet: true });
+require(path.join(__dirname, "..", "scripts", "migrateTest")).assertTestDatabase(process.env.DB_NAME);
 const { Client } = require("pg");
 
 const API = process.env.E2E_API || "http://localhost:5000/api";

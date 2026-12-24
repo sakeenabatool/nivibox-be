@@ -31,4 +31,8 @@ router.post(
     adminController.decide
 );
 
+// Stripe SANDBOX payments (Assignment 8): who paid, how much, when.
+router.get("/payments", adminController.listPayments);
+router.get("/payments/:id", validateIdParams("id"), adminController.getPayment);
+
 module.exports = router;
