@@ -63,8 +63,18 @@ jobs:
         with:
           node-version: 22
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            nivibox-plugin/package-lock.json
 
       - run: npm ci
+
+      - name: Agent plugin (fake Nivibox API, no real agent)
+        working-directory: nivibox-plugin
+        run: |
+          npm ci
+          npm test
+          npm run build
 
       - name: Unit tests (no database)
         run: npm run test:unit

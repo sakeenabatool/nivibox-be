@@ -46,7 +46,10 @@ const REQUIRED_TABLES = {
     ai_mention_jobs: "010_gpt_mentions.sql",
     payment_transactions: "011_stripe_badge_payments.sql",
     stripe_webhook_events: "011_stripe_badge_payments.sql",
-    user_badges: "011_stripe_badge_payments.sql"
+    user_badges: "011_stripe_badge_payments.sql",
+    integration_pairing_codes: "012_agent_integrations.sql",
+    integration_connections: "012_agent_integrations.sql",
+    integration_delete_approvals: "012_agent_integrations.sql"
 };
 
 // Columns added to EXISTING tables by later migrations ("table.column").

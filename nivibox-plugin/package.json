@@ -1,0 +1,25 @@
+{
+  "name": "nivibox-plugin",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local MCP server that connects ChatGPT, Claude Desktop and Antigravity to your own Nivibox account",
+  "type": "module",
+  "scripts": {
+    "start": "node src/index.mjs",
+    "test": "node --test \"test/*.test.mjs\"",
+    "build": "node build.mjs",
+    "inspect": "npx @modelcontextprotocol/inspector node src/index.mjs --provider claude"
+  },
+  "license": "ISC",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@anthropic-ai/mcpb": "^2.1.2",
+    "esbuild": "^0.28.2"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

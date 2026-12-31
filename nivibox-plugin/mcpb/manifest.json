@@ -1,0 +1,49 @@
+{
+  "manifest_version": "0.3",
+  "name": "nivibox",
+  "display_name": "Nivibox (local)",
+  "version": "1.0.0",
+  "description": "Create, edit and delete your own Nivibox posts and comment on others, using your local Nivibox server.",
+  "author": { "name": "Nivibox" },
+  "server": {
+    "type": "node",
+    "entry_point": "server/index.mjs",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/server/index.mjs", "--provider", "claude"],
+      "env": {
+        "NIVIBOX_PAIRING_CODE": "${user_config.pairing_code}",
+        "NIVIBOX_API_URL": "${user_config.api_url}"
+      }
+    }
+  },
+  "tools": [
+    { "name": "connection_status", "description": "Check the Nivibox connection" },
+    { "name": "list_my_recent_posts", "description": "List my recent posts" },
+    { "name": "find_user_posts", "description": "Find another user's posts" },
+    { "name": "create_post", "description": "Create a post" },
+    { "name": "comment_on_post", "description": "Comment on a post" },
+    { "name": "edit_recent_post", "description": "Edit one of my posts" },
+    { "name": "delete_recent_post", "description": "Delete one of my posts, after approval in Nivibox" }
+  ],
+  "user_config": {
+    "pairing_code": {
+      "type": "string",
+      "title": "Pairing code",
+      "description": "From Nivibox: Profile > Account settings > Connection settings > Claude. It works once, for a few minutes.",
+      "sensitive": true,
+      "required": true
+    },
+    "api_url": {
+      "type": "string",
+      "title": "Local Nivibox address",
+      "description": "Change this only if your Nivibox backend uses another port.",
+      "default": "http://127.0.0.1:5000",
+      "required": false
+    }
+  },
+  "compatibility": {
+    "platforms": ["win32", "darwin"],
+    "runtimes": { "node": ">=20.0.0" }
+  }
+}
