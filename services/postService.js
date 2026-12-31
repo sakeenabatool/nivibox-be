@@ -180,8 +180,12 @@ async function getPost(viewerId, postId, db = pool) {
  * moderation_results, in one transaction: clean -> published, flagged or
  * moderation failure -> pending_review. Never published unchecked.
  * Returns { post, moderation }. Invalidates the author's dashboard.
+ *
+ * `guard(client)`, here and in updatePost, deletePost and createTopLevelComment,
+ * is an optional extra check run INSIDE the write transaction; if it throws,
+ * nothing is written. Agent requests use it to re-check their connection.
  */
-async function createPost(user, { title, body, category, visibility, mentions: requested, gptConsent }) {
+async function createPost(user, { title, body, category, visibility, mentions: requested, gptConsent }, { guard } = {}) {
     if (category !== undefined) await assertCategoryExists(category);
 
     const selected = await mentions.prepareMentions(user.id, {
@@ -192,6 +196,7 @@ async function createPost(user, { title, body, category, visibility, mentions: r
     const { status, reason } = moderation.resolveStatus(check, false);
 
     const row = await withUser(user.id, async (client) => {
+        if (guard) await guard(client);
         const { rows } = await client.query(
             `INSERT INTO posts (user_id, title, body, category, moderation_status, moderation_reason, visibility, gpt_consent)
              VALUES ($1, $2, $3, COALESCE($4, 'General'), $5, $6, COALESCE($7, 'public'), $8)
@@ -286,7 +291,7 @@ const EDIT_ATTEMPTS = 2;
  * All writes go through withUser, so the audit trail records the author.
  * Returns { post, moderation }. Invalidates the owner's dashboard.
  */
-async function updatePost(userId, postId, { title, body, category, visibility, mentions: requested, gptConsent }) {
+async function updatePost(userId, postId, { title, body, category, visibility, mentions: requested, gptConsent }, { guard } = {}) {
     if (category !== undefined) await assertCategoryExists(category);
 
     for (let attempt = 1; attempt <= EDIT_ATTEMPTS; attempt += 1) {
@@ -303,6 +308,7 @@ async function updatePost(userId, postId, { title, body, category, visibility, m
         try {
             const result = await withUser(userId, async (client) => {
                 const locked = await loadOwnPost(client, postId, userId, "edit", { lock: true });
+                if (guard) await guard(client);
                 const changed = textChanged(locked, title, body);
 
                 if (changed && !check) throw new StaleEdit();
@@ -416,9 +422,10 @@ function moderationUnavailable(noun) {
  * Deletes a post, owner only. Its comments, replies, likes and shares go by
  * ON DELETE CASCADE. Invalidates the owner's dashboard after the commit.
  */
-async function deletePost(userId, postId) {
+async function deletePost(userId, postId, { guard } = {}) {
     const result = await withTransaction(async (client) => {
         await loadOwnPost(client, postId, userId, "delete", { lock: true });
+        if (guard) await guard(client);
         await client.query("DELETE FROM posts WHERE id = $1", [postId]);
         return { id: postId, deleted: true };
     });

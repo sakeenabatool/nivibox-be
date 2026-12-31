@@ -67,7 +67,13 @@ describe("Schema is unchanged", () => {
                 "failure_message", "id", "paid_at", "product_code", "refunded_at", "refunded_minor", "status",
                 "stripe_checkout_session_id", "stripe_payment_intent_id", "updated_at", "user_id"],
             stripe_webhook_events: ["event_type", "outcome", "payment_transaction_id", "processed_at", "stripe_event_id"],
-            user_badges: ["badge_type", "granted_at", "payment_transaction_id", "revoked_at", "user_id"]
+            user_badges: ["badge_type", "granted_at", "payment_transaction_id", "revoked_at", "user_id"],
+            // Assignment 10 (012_agent_integrations.sql)
+            integration_pairing_codes: ["code_hash", "consumed_at", "created_at", "expires_at", "id", "provider", "session_id", "user_id"],
+            integration_connections: ["created_at", "expires_at", "id", "last_used_at", "provider", "revoked_at", "scopes",
+                "session_id", "token_hash", "user_id"],
+            integration_delete_approvals: ["approved_at", "connection_id", "consumed_at", "created_at", "expires_at", "id",
+                "post_id", "session_id"]
         };
         const { rows } = await ctx.db.query(
             `SELECT table_name, array_agg(column_name::text ORDER BY column_name) AS cols
@@ -255,6 +261,13 @@ describe("Source code checks", () => {
                 assert.deepEqual(bodyIds, [], file);
             }
 
+            // GET /api/agent/user-posts?userId= names the author whose posts are
+            // LISTED; the caller is still req.user (set from the agent token).
+            if (file === "agentController.js") {
+                assert.deepEqual(source.match(/req\.(headers|query|cookies)\.[\w-]*user\w*/gi), ["req.query.userId"], file);
+                assert.match(source, /const target = parseTargetUser\(req\.query\.userId\);\s+sendSuccess\(res, 200, await agentService\.userPosts\(req\.user, target,/);
+                continue;
+            }
             assert.doesNotMatch(source, /req\.(headers|query|cookies)\.[\w-]*user/i, file);
         }
     });

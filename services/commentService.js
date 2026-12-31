@@ -148,7 +148,7 @@ async function postPrivacy(postId) {
  * post in the same statement. parent_comment_id is always NULL here.
  * Returns { comment, moderation }.
  */
-async function createTopLevelComment(user, postId, { body, mentions: requested }) {
+async function createTopLevelComment(user, postId, { body, mentions: requested }, { guard } = {}) {
     await assertPostOpen(user.id, postId);
     const selected = await mentions.prepareMentions(user.id, { text: body, mentions: requested, ...(await postPrivacy(postId)) });
 
@@ -156,6 +156,7 @@ async function createTopLevelComment(user, postId, { body, mentions: requested }
     const { status, reason } = moderation.resolveStatus(check, false);
 
     const row = await withUser(user.id, async (client) => {
+        if (guard) await guard(client);
         const { rows } = await client.query(
             `INSERT INTO comments (post_id, user_id, body, parent_comment_id, moderation_status, moderation_reason)
              SELECT p.id, $1, $3, NULL, $4, $5

@@ -16,6 +16,7 @@ require("./config/email");
 require("./config/mentions");
 // STRIPE_* (sandbox only: a live key stops startup).
 require("./config/stripe");
+require("./config/integrations");
 // SENTRY_* settings (Sentry itself is started earlier, by instrument.js).
 const { loadSentryConfig } = require("./config/sentry");
 const checkOrigin = require("./middleware/checkOrigin");
@@ -40,6 +41,8 @@ const aiJobRoutes = require("./routes/aiJobRoutes");
 const mentionRoutes = require("./routes/mentionRoutes");
 const debugRoutes = require("./routes/debugRoutes");
 const paymentRoutes = require("./routes/paymentRoutes");
+const integrationRoutes = require("./routes/integrationRoutes");
+const agentRoutes = require("./routes/agentRoutes");
 const paymentController = require("./controllers/paymentController");
 
 const app = express();
@@ -137,6 +140,8 @@ app.use("/api/ai-mention-jobs", aiJobRoutes);   // GPT mention jobs (Assignment 
 app.use("/api/mentionables", mentionRoutes);
 app.use("/api/ai", aiRoutes);         // authenticate + per-user rate limit on every route
 app.use("/api/payments", paymentRoutes);   // authenticate on every route (Stripe sandbox badge checkout)
+app.use("/api/integrations", integrationRoutes);   // session cookie, except POST /exchange (one-time code)
+app.use("/api/agent", agentRoutes);   // integration Bearer token only (Assignment 10); the cookie is ignored
 
 // Controlled monitoring errors: only with SENTRY_DEBUG_ROUTES=true, never in production.
 if (loadSentryConfig().debugRoutes) app.use("/api/debug", debugRoutes);

@@ -4,6 +4,7 @@
  * (for example a client-supplied user_id) is discarded.
  */
 const { aiConfig } = require("../config/ai");
+const { PROVIDERS } = require("../config/integrations");
 
 // POST /api/posts and PUT /api/posts/:id (title and body are replaced in full).
 // category is optional: one of the predefined post_categories names (checked
@@ -95,7 +96,26 @@ const nameSchema = {
     name: { label: "Name", required: true, type: "string", minLength: 1, maxLength: 100 }
 };
 
+// Agent connections (Assignment 10). Agents get the website's own limits, but
+// cannot send mentions or gptConsent: typing @GPT is only text.
+const provider = { label: "provider", required: true, type: "string", oneOf: [...PROVIDERS] };
+const pairingCodeSchema = { provider };
+const exchangeSchema = { provider, code: { label: "code", required: true, type: "string", maxLength: 64 } };
+const agentPostSchema = {
+    title: postSchema.title, body: postSchema.body, category: postSchema.category, visibility: postSchema.visibility
+};
+const agentCommentSchema = { body: commentBodySchema.body };
+const agentEditSchema = {
+    title: { ...postSchema.title, required: false },
+    body: { ...postSchema.body, required: false },
+    category: postSchema.category,
+    visibility: postSchema.visibility,
+    revision: { label: "revision", required: true, type: "string", minLength: 32, maxLength: 32 }
+};
+const agentDeleteSchema = { approvalId: { label: "approvalId", required: true, type: "id" } };
+
 module.exports = {
+    pairingCodeSchema, exchangeSchema, agentPostSchema, agentCommentSchema, agentEditSchema, agentDeleteSchema,
     postSchema, commentBodySchema, replySchema, createChatSchema, messageSchema, shareSchema, nameSchema,
     decisionSchema, MODERATION_REASON_MAX, categorySuggestionSchema,
     summarySuggestionSchema, summarySchema, SUMMARY_MAX_CHARS
